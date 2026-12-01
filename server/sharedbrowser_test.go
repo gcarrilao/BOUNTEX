@@ -146,7 +146,7 @@ func TestBrowserRunHolder(t *testing.T) {
 // default unless explicitly enabled.
 func TestSharedBrowserOptInDefaultOff(t *testing.T) {
 	s := &Server{}
-	if s.sharedBrowserOn || s.browser != nil {
+	if s.sharedBrowserOn || s.browsers != nil {
 		t.Fatalf("shared browser must default to off")
 	}
 	w := httptest.NewRecorder()

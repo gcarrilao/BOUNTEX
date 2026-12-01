@@ -813,8 +813,8 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 		wk.SetGateTraffic(s.m.traffic)
 		wk.SetTraffic(s.m.traffic) // identity_* tools: send-as + from_seq
 	}
-	if s.browser != nil {
-		wk.SetBrowser(s.browser) // browser_harvest/browser_seed cookie bridge
+	if s.browsers != nil {
+		wk.SetBrowser(poolBrowserBridge{pool: s.browsers}) // browser_harvest/browser_seed bridge (resolves the run's pooled browser)
 	}
 	wk.SetWebSearch(s.webSearchFor("worker"))
 	wk.SetConstraintInject(s.constraintInjectWorker) // operation-constraint injection into the worker (configurable, on by default)

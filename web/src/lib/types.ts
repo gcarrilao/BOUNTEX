@@ -1940,6 +1940,13 @@ export interface SharedBrowserStatus {
   height: number;
 }
 
+// One pooled browser (per profile scope: per task/session/run or identity-<as>).
+export interface BrowserPoolItem {
+  scope: string;
+  busy: boolean;
+  status: SharedBrowserStatus;
+}
+
 export type SharedBrowserAction =
   | "take"
   | "release"

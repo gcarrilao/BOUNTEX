@@ -63,9 +63,11 @@ type Server struct {
 
 	chatBridges *chatBridgeRunner // inbound chat bridges (issue #5); nil without PostgreSQL
 
-	// browser is the shared Chromium the operator can watch and take over
-	// (sharedbrowser.go); nil when turned off (-shared-browser=false).
-	browser                  *sharedBrowser
+	// browsers is the pool of shared Chromium instances the operator can watch and
+	// take over (sharedbrowser.go), one per profile scope (per task/session/run or
+	// per identity) so several role browsers run concurrently; nil when turned off
+	// (-shared-browser=false).
+	browsers                 *browserPool
 	sharedBrowserOn          bool
 	sharedBrowserLockTimeout time.Duration
 
@@ -302,13 +304,13 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 			return a.TaskTimeoutWrapupMaxTurns, true
 		})
 		if s.sharedBrowserOn {
-			s.browser = newSharedBrowser(ctx, sharedBrowserConfig{
+			s.browsers = newBrowserPool(ctx, sharedBrowserConfig{
 				ProfileDir:          filepath.Join(m.dir, sharedBrowserProfileDir),
 				Priv:                s.execPriv,
 				OperatorLockTimeout: s.sharedBrowserLockTimeout,
-			})
+			}, 0)
 		}
-		wireAgentAugment(m.pg, s.skillDir, s.hostTools, s.execPriv, s.browser) // wire visible skills/MCP + traffic/orchestration host tools into the agent toolset
+		wireAgentAugment(m.pg, s.skillDir, s.hostTools, s.execPriv, s.browsers) // wire visible skills/MCP + traffic/orchestration host tools into the agent toolset
 		domainReg := s.buildDomainReg()
 		wireTools(m.pg, domainReg)   // built-in tools table: filter per agent + override description/schema + inject defaults
 		seedPrompts(m.pg)            // seed built-in agent default prompt bodies into agent_prompts (only when empty)

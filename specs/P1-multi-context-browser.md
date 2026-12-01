@@ -1,6 +1,19 @@
 # P1 — Multi-context browser (identity ⇄ live session)
 
-**Status:** P1a DONE (browser⇄identity cookie bridge) · P1b (pool/concurrency) deferred · **Depends on:** P0 · **Unblocks:** P2
+**Status:** P1a DONE (cookie bridge) · P1b DONE (concurrent browser pool) · **Depends on:** P0 · **Unblocks:** P2
+
+P1b shipped the concurrent pool: `server/browserpool.go` — one `*sharedBrowser`
+per profile scope (per task/session/run or `identity-<as>`), each its own Chromium
+process + isolated profile; cap 8 with LRU eviction that spares busy browsers
+(`sharedBrowser.Busy()`). The single-browser serialization is gone: agent runs
+resolve `pool.For(browserProfileScope(ri))` (assembly.go), so several role/task
+browsers run at once. Endpoints are scope-aware (`?scope=`, default = most-active
+`Primary()`), new `GET /api/browser/list` + `POST /api/browser/start {as}` launch a
+browser bound to an identity; `ask_operator` and the cookie bridge resolve the run's
+pooled browser (`poolBrowserBridge`). Web UI (`function/browser/page.tsx`) gains a
+browser selector feeding `?scope=` into status/stream/control/input. Go side
+build/vet/test green (incl. `TestBrowserPool`); the web changes need `npm run check`
+(no node_modules in the dev sandbox to typecheck here).
 
 P1a shipped the identity⇄browser bridge instead of per-identity profiles: the
 profile is fixed per run at assembly (see the architecture finding below), so

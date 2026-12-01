@@ -543,6 +543,16 @@ func (b *sharedBrowser) stopLocked() {
 }
 
 // Stop closes the browser; the profile stays on disk.
+// Busy reports whether this browser is actively held — an operator take-over /
+// ask hold, or a live agent lease. The pool uses it to avoid evicting a browser
+// someone is using.
+func (b *sharedBrowser) Busy() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	now := b.now()
+	return b.operatorActiveLocked(now) || b.lease.activeLocked(now)
+}
+
 func (b *sharedBrowser) Stop() {
 	b.launchMu.Lock()
 	defer b.launchMu.Unlock()

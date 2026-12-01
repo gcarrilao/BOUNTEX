@@ -81,6 +81,7 @@ import type {
   Severity,
   SharedBrowserAction,
   SharedBrowserInput,
+  BrowserPoolItem,
   SharedBrowserStatus,
   SkillCall,
   SkillItem,
@@ -256,6 +257,7 @@ const del = <T>(p: string, body?: unknown) =>
 // Go serializes nil slices as JSON null — coerce to [].
 const arr = <T>(x: T[] | null | undefined): T[] => x ?? [];
 const tq = (task?: string, sep: "?" | "&" = "?") => (task ? `${sep}task=${encodeURIComponent(task)}` : "");
+const qscope = (scope?: string) => (scope ? `?scope=${encodeURIComponent(scope)}` : "");
 
 // findingFilterParams serializes the findings page filters into a query string. List /
 // groups / asset tree / export all share this one copy; add new filters only here (the backend parses only this one too).
@@ -404,11 +406,16 @@ export const api = {
       remaining_seconds: number;
     }>(`/tasks/${id}/extend`, { seconds }),
   // ---- shared browser (Function → Browser) ----
-  browserStatus: () => get<SharedBrowserStatus>("/browser/status").then((s) => ({ ...s, tabs: arr(s.tabs) })),
+  // scope selects which pooled browser (per task/session/run or identity-<as>);
+  // omitted targets the most-recently-used one.
+  browserStatus: (scope?: string) =>
+    get<SharedBrowserStatus>(`/browser/status${qscope(scope)}`).then((s) => ({ ...s, tabs: arr(s.tabs) })),
+  browserList: () => get<BrowserPoolItem[]>("/browser/list").then(arr),
   browserStart: () => post<SharedBrowserStatus>("/browser/start"),
-  browserControl: (action: SharedBrowserAction, target?: string) =>
-    post<SharedBrowserStatus>("/browser/control", { action, target: target ?? "" }),
-  browserInput: (events: SharedBrowserInput[]) => post<void>("/browser/input", { events }),
+  browserControl: (action: SharedBrowserAction, target?: string, scope?: string) =>
+    post<SharedBrowserStatus>(`/browser/control${qscope(scope)}`, { action, target: target ?? "" }),
+  browserInput: (events: SharedBrowserInput[], scope?: string) =>
+    post<void>(`/browser/input${qscope(scope)}`, { events }),
   controlTasksBatch: (taskIds: string[], action: "pause" | "resume") =>
     post<{ items: BatchControlItem[] }>("/tasks/control/batch", { task_ids: taskIds, action }),
   taskArchives: (input?: { page?: number; size?: number; q?: string; state?: string }) => {

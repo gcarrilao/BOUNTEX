@@ -24,7 +24,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { t } from "@/i18n";
 import { api, openSSE } from "@/lib/api";
 import { MOCK } from "@/lib/mock/enabled";
-import type { SharedBrowserAction, SharedBrowserInput, SharedBrowserStatus } from "@/lib/types";
+import type { BrowserPoolItem, SharedBrowserAction, SharedBrowserInput, SharedBrowserStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 // The shared browser: the same Chromium the agents drive through the browser MCP.
@@ -72,6 +72,9 @@ export default function SharedBrowserPage() {
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const [connected, setConnected] = React.useState(false);
+  // scope selects which pooled browser to watch/drive ("" = the most-active one).
+  const [scope, setScope] = React.useState("");
+  const [browsers, setBrowsers] = React.useState<BrowserPoolItem[]>([]);
 
   const viewRef = React.useRef<HTMLDivElement>(null);
   const imgRef = React.useRef<HTMLImageElement>(null);
@@ -81,6 +84,8 @@ export default function SharedBrowserPage() {
   const lastMove = React.useRef(0);
   const operatorRef = React.useRef(false);
   operatorRef.current = status.operator;
+  const scopeRef = React.useRef("");
+  scopeRef.current = scope;
 
   const viewedTab = status.tabs.find((tab) => tab.id === status.viewed);
 
@@ -89,13 +94,32 @@ export default function SharedBrowserPage() {
     if (!editingAddress) setAddress(viewedTab?.url ?? "");
   }, [viewedTab?.url, editingAddress]);
 
-  // Live view: status and frame events.
+  // Poll the browser pool so the operator can switch between live role/task browsers.
+  React.useEffect(() => {
+    if (MOCK) return;
+    let alive = true;
+    const load = () =>
+      api
+        .browserList()
+        .then((b) => {
+          if (alive) setBrowsers(b);
+        })
+        .catch(() => {});
+    void load();
+    const id = setInterval(load, 4000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, []);
+
+  // Live view: status and frame events for the selected browser.
   React.useEffect(() => {
     if (MOCK) return;
     let es: ReturnType<typeof openSSE> | null = null;
     let closed = false;
     const open = () => {
-      es = openSSE("/api/browser/stream");
+      es = openSSE(`/api/browser/stream${scope ? `?scope=${encodeURIComponent(scope)}` : ""}`);
       es.onopen = () => setConnected(true);
       es.onerror = () => setConnected(false); // The stream reconnects by itself.
       es.onmessage = (e) => {
@@ -112,7 +136,7 @@ export default function SharedBrowserPage() {
     };
     // The stream answers 409 when the shared browser is turned off: read the status first.
     api
-      .browserStatus()
+      .browserStatus(scope)
       .then((s) => {
         if (closed) return;
         setStatus(s);
@@ -123,7 +147,7 @@ export default function SharedBrowserPage() {
       closed = true;
       es?.close();
     };
-  }, []);
+  }, [scope]);
 
   const run = React.useCallback(async (fn: () => Promise<SharedBrowserStatus | undefined>) => {
     setBusy(true);
@@ -139,7 +163,7 @@ export default function SharedBrowserPage() {
   }, []);
 
   const control = React.useCallback(
-    (action: SharedBrowserAction, target?: string) => run(() => api.browserControl(action, target)),
+    (action: SharedBrowserAction, target?: string) => run(() => api.browserControl(action, target, scopeRef.current)),
     [run],
   );
 
@@ -149,7 +173,7 @@ export default function SharedBrowserPage() {
     const events = queue.current;
     queue.current = [];
     if (!events.length) return;
-    api.browserInput(events).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    api.browserInput(events, scopeRef.current).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   }, []);
   const send = React.useCallback(
     (ev: SharedBrowserInput) => {
@@ -320,6 +344,21 @@ export default function SharedBrowserPage() {
 
       {status.enabled && (
         <div className="flex flex-wrap items-center gap-2">
+          {browsers.length > 1 && (
+            <Select value={scope} onValueChange={(v) => setScope(v)}>
+              <SelectTrigger className="h-8 w-44 text-xs" title={t("Which pooled browser to watch")}>
+                <SelectValue placeholder={t("Active browser")} />
+              </SelectTrigger>
+              <SelectContent>
+                {browsers.map((b) => (
+                  <SelectItem key={b.scope} value={b.scope} className="text-xs">
+                    {b.scope}
+                    {b.busy ? " •" : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
           <Button
             size="icon"
             variant="outline"
