@@ -742,6 +742,9 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		// Role-aware access-control (P3): replay a request as several identities and
 		// flag BOLA/BFLA leads to confirm and report_finding.
 		t.authzMatrix(),
+		// Candidate mining (P4): rank captured endpoints worth an authz sweep, each
+		// with a sample_seq to feed authz_matrix.
+		t.authzCandidates(),
 		// Ghidra static analysis (optional sidecar; ARTEX_GHIDRA_URL). The tools
 		// report "not configured" instead of failing when the service is absent.
 		t.ghidraStatus(), t.ghidraAnalyze(), t.ghidraJob(), t.ghidraFunctions(),

@@ -6,9 +6,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Autumn-27/artex/authz"
+	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/artex/identity"
 	"github.com/Autumn-27/artex/traffic"
 	actool "github.com/Autumn-27/norma/tool"
@@ -28,6 +32,7 @@ func (t *ToolSet) authzMatrix() actool.CoreTool {
 		"baseline": str("owner identity handle that legitimately holds the resource"),
 		"as":       map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "attacker identity handles to test against the baseline"},
 		"control":  str("optional anonymous identity handle; if it sees the same response the endpoint is public and is skipped"),
+		"report":   map[string]any{"type": "boolean", "description": "when true, record a finding per lead with the baseline+proof traffic evidence pair (default false: return leads only)"},
 	}, "from_seq", "baseline", "as")
 	return t.writeExpTool("authz_matrix", "Replay a captured request as several identities and flag access-control leads (BOLA/BFLA): an attacker identity reaching a resource the owner holds. Returns leads to confirm and report_finding.", schema,
 		func(ctx context.Context, raw json.RawMessage) (actool.Result, error) {
@@ -36,6 +41,7 @@ func (t *ToolSet) authzMatrix() actool.CoreTool {
 				Baseline string   `json:"baseline"`
 				As       []string `json:"as"`
 				Control  string   `json:"control"`
+				Report   bool     `json:"report"`
 			}
 			if err := json.Unmarshal(raw, &in); err != nil {
 				return actool.Errorf("invalid input: " + err.Error()), nil
@@ -68,6 +74,12 @@ func (t *ToolSet) authzMatrix() actool.CoreTool {
 				return actool.Errorf("exchange " + in.FromSeq + " not found or has no URL"), nil
 			}
 
+			pu, _ := url.Parse(urlStr)
+			phost := strings.ToLower(pu.Hostname())
+			ppath := pu.Path
+			if ppath == "" {
+				ppath = "/"
+			}
 			req := identity.Request{Method: method, URL: urlStr, Headers: headers, Body: body}
 			sender := &identity.TrafficSender{Replayer: t.idTraffic, Scope: gateScope{tool: "authz_matrix"}}
 			probe := func(idName string) authz.Cell {
@@ -75,11 +87,16 @@ func (t *ToolSet) authzMatrix() actool.CoreTool {
 				if err != nil {
 					return authz.Cell{Identity: idName, Err: err.Error()}
 				}
+				t0 := time.Now().Unix()
 				resp, err := sender.SendAs(ctx, ident, req)
 				if err != nil {
 					return authz.Cell{Identity: idName, Err: err.Error()}
 				}
-				return authz.Cell{Identity: idName, Status: resp.Status, BodyLen: len(resp.Body), Body8: bodyFingerprint(resp.Body)}
+				cell := authz.Cell{Identity: idName, Status: resp.Status, BodyLen: len(resp.Body), Body8: bodyFingerprint(resp.Body)}
+				// Recover the recorded exchange id for evidence binding (Replay records
+				// it but returns no id); bounded retry for the async proxy sink.
+				cell.ExchangeID = t.recoverExchangeID(phost, ppath, t0)
+				return cell
 			}
 
 			leads := authz.Matrix(in.Baseline, in.As, in.Control, probe)
@@ -92,6 +109,9 @@ func (t *ToolSet) authzMatrix() actool.CoreTool {
 			}
 			if len(leads) == 0 {
 				out["note"] = "no access-control leads: attackers were denied, the owner did not hold the resource, or the endpoint is public"
+			}
+			if in.Report && len(leads) > 0 {
+				out["reported"] = t.reportAuthzLeads(ctx, in.Baseline, method, ppath, leads)
 			}
 			return jsonResult(out)
 		})
@@ -159,4 +179,63 @@ func reqHeaderMap(reqHead string, stripAuth bool) map[string]string {
 		m[name] = strings.TrimSpace(line[c+1:])
 	}
 	return m
+}
+
+// recoverExchangeID recovers the capture id of a just-replayed request. The proxy
+// sink records the exchange asynchronously, so it retries briefly before giving up.
+func (t *ToolSet) recoverExchangeID(host, path string, since int64) string {
+	if t.idTraffic == nil {
+		return ""
+	}
+	for i := 0; i < 12; i++ {
+		if id, ok, _ := t.idTraffic.LatestExchangeID(host, path, since); ok && id != "" {
+			return id
+		}
+		time.Sleep(60 * time.Millisecond)
+	}
+	return ""
+}
+
+// reportAuthzLeads records one finding per lead, binding the baseline (owner) and
+// proof (attacker) exchanges as evidence. Findings are recorded unverified (the
+// engine detects; the planner/retester confirms); a lead whose evidence ids could
+// not be recovered is reported as skipped rather than written without proof.
+func (t *ToolSet) reportAuthzLeads(ctx context.Context, baseline, method, path string, leads []authz.Lead) []map[string]any {
+	if t.findingRecorder == nil {
+		return []map[string]any{{"error": "traffic evidence store unavailable; leads were not recorded"}}
+	}
+	out := make([]map[string]any, 0, len(leads))
+	for _, l := range leads {
+		if l.Baseline.ExchangeID == "" || l.AttackerCell.ExchangeID == "" {
+			out = append(out, map[string]any{"attacker": l.Attacker, "skipped": "could not recover the baseline/proof exchange ids to bind as evidence"})
+			continue
+		}
+		summary := "Request as owner (" + baseline + ") and as " + l.Attacker + " both returned 2xx on the same protected resource"
+		if l.Flags.SameOnProtected {
+			summary += "; the responses were identical (same_on_protected)"
+		}
+		input := db.RecordFindingInput{
+			TaskID:              t.taskID,
+			ExplorationID:       t.ts.ID(),
+			VulnClass:           "BOLA",
+			Name:                "Broken access control via " + method + " " + path + " (as " + l.Attacker + ")",
+			Severity:            "high",
+			Summary:             summary,
+			Evidence:            "owner=" + strconv.Itoa(l.Baseline.Status) + " len=" + strconv.Itoa(l.Baseline.BodyLen) + "; attacker " + l.Attacker + "=" + strconv.Itoa(l.AttackerCell.Status) + " len=" + strconv.Itoa(l.AttackerCell.BodyLen),
+			Worker:              t.worker,
+			ConfidenceRationale: "deterministic authz_matrix structural flag; identical request, only the identity changed",
+			Counterevidence:     "automated structural detection — confirm the reached object belongs to another user before reporting",
+		}
+		refs := []db.TrafficRef{
+			{TrafficID: l.Baseline.ExchangeID, Role: "baseline", Note: "owner (" + baseline + ") reads the resource"},
+			{TrafficID: l.AttackerCell.ExchangeID, Role: "proof", Note: "attacker (" + l.Attacker + ") reaches the same resource"},
+		}
+		rec, err := t.findingRecorder.Record(ctx, input, refs)
+		if err != nil {
+			out = append(out, map[string]any{"attacker": l.Attacker, "error": err.Error()})
+			continue
+		}
+		out = append(out, map[string]any{"attacker": l.Attacker, "finding_id": rec.FindingID, "finding_node_id": rec.NodeID})
+	}
+	return out
 }

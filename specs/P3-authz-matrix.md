@@ -1,6 +1,17 @@
 # P3 — Cross-identity replay & authz matrix
 
-**Status:** detection DONE · finding auto-write pending (needs exchange-id recovery) · **Depends on:** P0 · **Completes:** north-star MVP
+**Status:** DONE — detection + finding auto-write · **Depends on:** P0 · **Completes:** north-star MVP
+
+Auto-write shipped: `authz_matrix{report:true}` records a finding per lead with the
+baseline (owner) + proof (attacker) exchanges bound as evidence. The exchange ids
+(which `traffic.Replay` does not return) are recovered with a new
+`traffic.LatestExchangeID(host, path, sinceTS)` — captured per probe just after its
+replay (bounded retry for the async proxy sink), matching host+path by ts order.
+Findings record via the existing `FindingRecorder` (`db.RecordFindingInput` +
+`TrafficRef` roles baseline/proof), unverified (engine detects, planner/retester
+confirms); a lead whose ids can't be recovered is reported skipped, never written
+without proof. Note: auto-report bypasses report_finding's dedup, so it is opt-in
+(`report` defaults false).
 
 Shipped: package `authz/` (pure, tested) — `Cell/Flags/Compare/Noisy` +
 `Lead/Matrix` (deterministic, injectable `probe`); agent tool **`authz_matrix`**

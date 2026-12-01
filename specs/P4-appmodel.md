@@ -1,6 +1,20 @@
 # P4 — Application model, OPQL & endpoint-suggest
 
-**Status:** planned · **Depends on:** P3 · **Makes the sweep smart**
+**Status:** MVP DONE (candidate mining) · OPQL + value-flow + JS mining deferred · **Depends on:** P3 · **Makes the sweep smart**
+
+MVP shipped: package `appmodel/` (pure, tested) groups captured exchanges into
+operations (method + path-template with `{id}/{uuid}/{hex}/{token}` placeholders)
+and ranks the authz-worthy ones — id-bearing resources (IDOR/BOLA) and mutating
+endpoints (BFLA), static assets dropped — each with a representative captured
+request (`sample_seq`). Agent tool **`authz_candidates{host?, limit?}`**
+(`agent/tools_appmodel.go`) reads `traffic.Search` and returns the ranked
+shortlist, turning "run authz on everything" into a feed for
+`authz_matrix{from_seq}`. Build/vet/test green.
+
+**Deferred (P4 full):** OPQL query language, producer→consumer value-flow IDOR
+leads, native JS-endpoint mining (lives in `skills/api-recon/scripts/` today),
+and typed-param cardinality. The MVP covers the core "traffic → ranked authz
+candidates" loop without them.
 
 ## Goal
 

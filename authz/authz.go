@@ -15,6 +15,9 @@ type Cell struct {
 	BodyLen  int
 	Body8    string // short fingerprint of the body (e.g. first bytes / hash) for equality
 	Err      string // transport error; a non-empty Err means the cell carries no signal
+	// ExchangeID is the capture id of this probe's recorded request, filled by the
+	// caller (the agent tool) for evidence binding; the engine ignores it.
+	ExchangeID string
 }
 
 // Flags are the deterministic structural signals of a possible access-control
