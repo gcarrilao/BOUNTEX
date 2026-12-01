@@ -71,6 +71,8 @@ type Worker struct {
 	proxyAddr   string
 	proxyCACert string            // recording proxy's CA cert path (for WebFetch HTTPS verify)
 	gateTraffic GateTrafficLookup // optional traffic lookup for constant-gate detector
+	idTraffic   identityTraffic   // capture handle for the identity_* tools (send-as + from_seq)
+	browser     browserBridge     // shared-browser cookie bridge for browser_harvest/browser_seed
 	webSearch   WebSearchOpts     // web_search tool backend selection (off by default)
 	tx          *transcript.Store // raw LLM conversation persistence (nil = off)
 	window      int               // context window in tokens (for compaction)
@@ -223,6 +225,14 @@ func (w *Worker) SetFactTraffic(FactTrafficLookup) {}
 
 // SetGateTraffic wires the optional traffic lookup used by the constant-gate detector.
 func (w *Worker) SetGateTraffic(l GateTrafficLookup) { w.gateTraffic = l }
+
+// SetTraffic wires the capture handle the identity_* tools use to send as an
+// identity and mint parts from_seq (nil = capture off).
+func (w *Worker) SetTraffic(tr identityTraffic) { w.idTraffic = tr }
+
+// SetBrowser wires the shared-browser cookie bridge used by browser_harvest /
+// browser_seed (nil = browser off).
+func (w *Worker) SetBrowser(b browserBridge) { w.browser = b }
 
 // SetWebSearch selects the web_search backend for this worker (off by default).
 func (w *Worker) SetWebSearch(o WebSearchOpts) { w.webSearch = o }
@@ -568,6 +578,8 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	tsx.SetTriageClient(w.triage)
 	tsx.SetTaskID(taskID)
 	tsx.SetStatefulGuard(intercept.StatefulGuardFromContext(ctx))
+	tsx.SetIdentityTraffic(w.idTraffic) // identity_* tools: send-as + from_seq (nil-safe)
+	tsx.SetBrowser(w.browser)           // browser_harvest/browser_seed cookie bridge (nil-safe)
 	coverageEnabled := coverageOn(as, taskID)
 	tsx.SetCoverageEnabled(coverageEnabled)
 	if as != nil {

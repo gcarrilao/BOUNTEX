@@ -730,6 +730,12 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		// Task credentials (#3): reuse user-declared test accounts, record
 		// self-registered ones so they are not forgotten.
 		t.saveTaskCredential(), t.listTaskCredentials(),
+		// Identities (application-context layer): role-bearing sealed accounts for
+		// role-aware testing (BOLA/BFLA). Additive — absent identities nothing changes.
+		t.identitySet(), t.identityList(), t.identityCheck(), t.identityForget(),
+		// Browser⇄identity cookie bridge (P1a): harvest a logged-in browser session
+		// into an identity, or seed an identity's cookies back into the browser.
+		t.browserHarvest(), t.browserSeed(),
 		// Ghidra static analysis (optional sidecar; ARTEX_GHIDRA_URL). The tools
 		// report "not configured" instead of failing when the service is absent.
 		t.ghidraStatus(), t.ghidraAnalyze(), t.ghidraJob(), t.ghidraFunctions(),

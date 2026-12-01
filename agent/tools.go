@@ -155,9 +155,16 @@ type ToolSet struct {
 	cs                  *db.CompanyStore // company store (optional)
 	ts                  *db.ExplorationStore
 	statefulGuard       *intercept.StatefulTargetGuard
-	strictGateConstant  *bool
-	worker              string
-	taskID              int64 // PG tasks.id; 0 when unknown (tests / orchestrator cross-task reads)
+	// idTraffic is the capture handle the identity_* tools use to send as an
+	// identity and mint parts from_seq; nil when capture is off (identity tools
+	// that need it degrade with a clear message, never a panic).
+	idTraffic identityTraffic
+	// browser is the shared-browser cookie bridge for browser_harvest/browser_seed
+	// (P1a); nil when the browser is off.
+	browser            browserBridge
+	strictGateConstant *bool
+	worker             string
+	taskID             int64 // PG tasks.id; 0 when unknown (tests / orchestrator cross-task reads)
 	// coverageDisabled mirrors tasks.coverage_enabled=false. Stored inverted so the
 	// zero value (all existing ToolSet constructions) means ENABLED — matching the
 	// DB default (true). When true: graphOverviewData drops the coverage block, the

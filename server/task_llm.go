@@ -811,6 +811,10 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	wk.SetProxy(s.m.ProxyAddr(), s.m.ProxyCACert())
 	if s.m.traffic != nil {
 		wk.SetGateTraffic(s.m.traffic)
+		wk.SetTraffic(s.m.traffic) // identity_* tools: send-as + from_seq
+	}
+	if s.browser != nil {
+		wk.SetBrowser(s.browser) // browser_harvest/browser_seed cookie bridge
 	}
 	wk.SetWebSearch(s.webSearchFor("worker"))
 	wk.SetConstraintInject(s.constraintInjectWorker) // operation-constraint injection into the worker (configurable, on by default)
