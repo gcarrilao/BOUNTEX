@@ -114,6 +114,18 @@ func serializeCookies(jar map[string]string) string {
 	return strings.Join(parts, "; ")
 }
 
+// MergeCookies merges two Cookie-header strings ("a=1; b=2"); values in
+// newCookie override oldCookie. Output is sorted for determinism. Used by
+// identity_refresh to fold a login replay's fresh Set-Cookie into an identity's
+// stored cookies.
+func MergeCookies(oldCookie, newCookie string) string {
+	jar := parseCookiePairs(oldCookie)
+	for k, v := range parseCookiePairs(newCookie) {
+		jar[k] = v
+	}
+	return serializeCookies(jar)
+}
+
 func setHeader(h map[string]string, k, v string) map[string]string {
 	if h == nil {
 		h = map[string]string{}

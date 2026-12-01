@@ -26,6 +26,21 @@ func TestPartsFromHeadsBasicAuthKept(t *testing.T) {
 	}
 }
 
+func TestMergeCookies(t *testing.T) {
+	if got, want := MergeCookies("a=1; sid=old", "sid=new; csrf=x"), "a=1; csrf=x; sid=new"; got != want {
+		t.Errorf("MergeCookies = %q, want %q", got, want)
+	}
+	if got := MergeCookies("", "s=1"); got != "s=1" {
+		t.Errorf("empty old: %q", got)
+	}
+	if got := MergeCookies("s=1", ""); got != "s=1" {
+		t.Errorf("empty new: %q", got)
+	}
+	if got := MergeCookies("", ""); got != "" {
+		t.Errorf("both empty: %q", got)
+	}
+}
+
 func TestPartsFromHeadsEmpty(t *testing.T) {
 	p := PartsFromHeads("", "")
 	if p.Cookie != "" || p.Bearer != "" || len(p.Headers) != 0 {

@@ -736,6 +736,9 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		// Browser⇄identity cookie bridge (P1a): harvest a logged-in browser session
 		// into an identity, or seed an identity's cookies back into the browser.
 		t.browserHarvest(), t.browserSeed(),
+		// Keep-alive (P2a): re-establish a role's session headlessly by replaying a
+		// captured login request and harvesting the fresh cookies.
+		t.identityRefresh(),
 		// Ghidra static analysis (optional sidecar; ARTEX_GHIDRA_URL). The tools
 		// report "not configured" instead of failing when the service is absent.
 		t.ghidraStatus(), t.ghidraAnalyze(), t.ghidraJob(), t.ghidraFunctions(),

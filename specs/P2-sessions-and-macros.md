@@ -1,6 +1,18 @@
 # P2 — Sessions & login macros (keep-alive)
 
-**Status:** planned · **Depends on:** P0, P1 · **Unblocks:** hands-off runs
+**Status:** P2a DONE (headless HTTP re-login) · P2b (browser macro record/replay, scheduling, session rules) deferred · **Depends on:** P0, P1 · **Unblocks:** hands-off runs
+
+P2a shipped `identity_refresh{as, from_seq}` (`agent/tools_identity_refresh.go`):
+replays a captured login request verbatim (not injecting the identity's stale
+session cookie), harvests the response `Set-Cookie` via `identity.PartsFromHeads`
++ `identity.MergeCookies` into the identity's stored cookies, then re-checks
+liveness (`Service.Check`). Scope-gated, headless (no browser). Validity probing
+was already delivered by `identity_check` (P0). Build/vet/test green.
+
+**P2b deferred:** browser login-macro record/replay (fights the playwright-mcp
+single-profile-per-run model, like P1b), scheduled hands-off re-auth (a
+watch/cron loop), multi-step login chains with param extraction (CSRF token
+carried response→request), and declarative session rules.
 
 ## Goal
 
