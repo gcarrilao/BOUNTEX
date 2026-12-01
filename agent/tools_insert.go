@@ -739,6 +739,9 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		// Keep-alive (P2a): re-establish a role's session headlessly by replaying a
 		// captured login request and harvesting the fresh cookies.
 		t.identityRefresh(),
+		// Role-aware access-control (P3): replay a request as several identities and
+		// flag BOLA/BFLA leads to confirm and report_finding.
+		t.authzMatrix(),
 		// Ghidra static analysis (optional sidecar; ARTEX_GHIDRA_URL). The tools
 		// report "not configured" instead of failing when the service is absent.
 		t.ghidraStatus(), t.ghidraAnalyze(), t.ghidraJob(), t.ghidraFunctions(),

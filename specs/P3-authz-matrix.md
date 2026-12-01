@@ -1,6 +1,23 @@
 # P3 — Cross-identity replay & authz matrix
 
-**Status:** planned · **Depends on:** P0 · **Completes:** north-star MVP
+**Status:** detection DONE · finding auto-write pending (needs exchange-id recovery) · **Depends on:** P0 · **Completes:** north-star MVP
+
+Shipped: package `authz/` (pure, tested) — `Cell/Flags/Compare/Noisy` +
+`Lead/Matrix` (deterministic, injectable `probe`); agent tool **`authz_matrix`**
+(`agent/tools_authz.go`): reconstructs a captured request (stripping its own
+Cookie/Authorization), probes it as the baseline + each attacker identity via
+`identity.TrafficSender.SendAs`, runs `authz.Matrix`, returns flagged leads
+(`cross_principal_2xx` / `same_on_protected`) for the planner to confirm and
+record with the existing `report_finding`. Registered in WorkerTools + pentest.
+
+**Finding auto-write with baseline/proof evidence — deferred.** The findings
+evidence path (`evidence.Store.Record` / `db.RecordFindingTx` + `TrafficRef`
+roles baseline/proof) requires a **live capture exchange id**, but `traffic.Replay`
+returns no id. So auto-binding needs to recover each replay's exchange id by
+host+path+ts correlation (pattern: `traffic.LatestProbeResponse`,
+traffic/evidence.go:150) — a follow-up. For now the planner reports leads via
+`report_finding`, pulling the recorded replays with `history_search`. Flow is
+ADR-aligned: engine detects breadth, model confirms + records.
 
 ## Goal
 
