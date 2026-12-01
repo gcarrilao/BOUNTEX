@@ -1,14 +1,18 @@
 <div align="center">
 
-<img src="web/public/logo.svg" width="84" alt="ARTEX logo" />
+<img src="web/public/logo.svg" width="84" alt="BOUNTEX logo" />
 
-# ARTEX
+# BOUNTEX
 
-**Autonomous penetration testing that keeps its receipts.**
+**Autonomous, role-aware bug-bounty testing that keeps its receipts.**
 
 
-Self-hosted multi-agent offensive security. A planner explores, workers run real tools,
-and every finding stays bound to the assets and HTTP traffic that prove it.
+Self-hosted multi-agent offensive security, built for authorized bug-bounty. A planner explores,
+workers run real tools as distinct user identities, and every finding stays bound to the assets
+and HTTP traffic that prove it.
+
+<sub>An evolution of ARTEX — with a native identity / role-aware layer: first-class accounts,
+per-role browser sessions, and cross-identity replay to surface broken access control (BOLA/BFLA).</sub>
 
 [![Release](https://img.shields.io/github/v/release/BaaRai/ARTEX?label=release&color=6b34db)](https://github.com/BaaRai/ARTEX/releases)
 [![License](https://img.shields.io/github/license/BaaRai/ARTEX?color=6b34db)](LICENSE)
@@ -24,7 +28,8 @@ and every finding stays bound to the assets and HTTP traffic that prove it.
 
 ---
 
-ARTEX is a self-hosted, LLM-driven penetration testing platform. It is not a chat wrapper around
+BOUNTEX is a self-hosted, LLM-driven penetration testing platform built for authorized bug-bounty.
+It is not a chat wrapper around
 a scanner: a planner splits a goal into intents, workers execute them with real tools, and the
 results are written back into **two linked graphs**: one for what you know about the target, one
 for how the test is progressing. Every finding can carry the captured request and response that
@@ -36,6 +41,8 @@ justify it, and every autonomous action passes through scope rules, approval gat
   exploration graph says *what was tried, what it produced, and why*. Anchors link the two.
 - **Findings with evidence.** A recording MITM proxy and a browser extension capture real traffic;
   findings, evidence quotes and retests are tied to the exact request/response.
+- **Role-aware by design.** First-class identities with per-role browser sessions; replay any
+  captured request as any role to surface broken access control (BOLA/BFLA) with the proof pair.
 - **Autonomy with brakes.** Human-in-the-loop approvals, argv-prefix rules, scope/deny gates,
   token and turn budgets, a target noise governor, and prompt-injection framing on tool output.
 - **Self-hosted and model-agnostic.** One Go binary with the Next.js UI embedded, PostgreSQL,
@@ -43,7 +50,7 @@ justify it, and every autonomous action passes through scope rules, approval gat
 
 ---
 
-> **Installing ARTEX for the first time?** [INSTALL.md](INSTALL.md) has the three-command Docker
+> **Installing BOUNTEX for the first time?** [INSTALL.md](INSTALL.md) has the three-command Docker
 > setup, the first login with the setup token, and fixes for the most common installation errors.
 
 ## Quick start
