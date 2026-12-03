@@ -231,6 +231,16 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 			Runner: s.sandboxClient,
 			OnUnavailable: func(taskID string, err error) {
 				log.Printf("[sandbox] runner unavailable for task %s (%v): pausing task (no local fallback)", taskID, err)
+				// Persist the pause like the operator's Pause does, so the task
+				// shows as paused and Resume admits it again. An engine-only pause
+				// left the task stopped while Resume refused it ("only a paused
+				// task can be resumed"). A failure here (already paused by a
+				// sibling worker, being deleted) still stops the engine.
+				if t, ok := s.m.Task(taskID); ok {
+					if _, perr := s.applyTaskControlWithCause(t, "pause", agent.AbortPausedByOrchestrator); perr == nil {
+						return
+					}
+				}
 				s.engine.Pause(taskID, agent.AbortPausedByOrchestrator)
 			},
 		})
