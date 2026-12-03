@@ -167,6 +167,9 @@ func (g *Guard) applyIntercept(ctx context.Context, ev hook.Event, cmd string) h
 		}
 	}
 	scope, gated := g.gateScope(ctx)
+	if gated && scope.SandboxScoped != nil && scope.SandboxScoped(ev.ToolName) {
+		gated = false
+	}
 	// The hook sees ExecuteExtraTool for every deferred custom tool and every MCP
 	// tool; the inner name is what actually runs. The rules and the persistence
 	// approval must decide on that real call. The wrapper's entry in the tool

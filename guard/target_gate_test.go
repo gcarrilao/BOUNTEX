@@ -1080,3 +1080,32 @@ func TestTargetGateConversationScope(t *testing.T) {
 		t.Fatalf("the task passed on the conversation's pin: block=%v msg=%q", block, msg)
 	}
 }
+
+// A tool whose egress the sandbox already holds to the task scope skips the
+// gate; every other tool of the session still meets it.
+func TestTargetGateSkipsSandboxScopedTools(t *testing.T) {
+	ctx := intercept.WithTargetScope(intercept.WithTaskContext(context.Background(), "7", "worker", nil),
+		intercept.TargetScope{TaskID: "7", Enabled: func() bool { return true }, WaitBound: time.Minute,
+			SandboxScoped: func(tool string) bool { return tool == "Bash" || tool == "WebFetch" }})
+	g := New()
+	gate := &fakeGate{t: t, check: func(int) ([]intercept.TargetRequest, intercept.TargetResult) {
+		return []intercept.TargetRequest{appTarget}, intercept.TargetResult{}
+	}, request: func(int, []intercept.TargetRequest, *intercept.Decision) intercept.TargetResult {
+		return intercept.TargetResult{Code: intercept.TargetApprovalPending, Host: appTarget.Host}
+	}}
+	g.gate = gate
+	for _, c := range []struct{ tool, input string }{
+		{"Bash", `{"command":"curl -H 'X-Forwarded-Host: localhost:8080' https://app.example.com/"}`},
+		{"WebFetch", fetchApp},
+	} {
+		if block, msg := pre(g, ctx, c.tool, c.input); block {
+			t.Errorf("%s blocked by the gate: %s", c.tool, msg)
+		}
+	}
+	if gate.checks != 0 {
+		t.Fatalf("sandbox-scoped calls reached the gate %d times", gate.checks)
+	}
+	if block, _ := pre(g, ctx, "replay_request", `{"url":"https://app.example.com/"}`); !block {
+		t.Fatal("an in-process tool skipped the gate")
+	}
+}

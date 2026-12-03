@@ -105,6 +105,12 @@ type TargetScope struct {
 	// sessions) = not enforced. When it returns false the guard blocks
 	// MatchPostExploit hits.
 	PostExploitation func() bool
+
+	// SandboxScoped reports whether a tool's network egress is already held to
+	// the task scope by the sandbox (worker egress proxy, scoped WebFetch dialer).
+	// The target gate skips such calls: its approval could not widen that egress,
+	// so it would only ask about hosts the scope decides anyway. nil = none.
+	SandboxScoped func(toolName string) bool
 }
 
 // WithTargetScope returns a child context carrying the target-gate scope of the

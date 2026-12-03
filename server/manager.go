@@ -1100,7 +1100,15 @@ func (t *Task) targetScope(wait time.Duration) intercept.TargetScope {
 		TaskID: t.ID, Enabled: t.targetGate.Load, WaitBound: wait, Interceptor: t.interceptor,
 		PostExploitation:   t.postExploit.Load,
 		AssessmentIdentity: t.assessmentIdentity,
+		SandboxScoped:      sandboxScopedTool,
 	}
+}
+
+// sandboxScopedTool reports the tools whose egress the sandbox holds to the
+// task scope: Bash runs in the task's worker behind its egress proxy, and
+// WebFetch dials through the same scope policy (agent/webfetch.go).
+func sandboxScopedTool(name string) bool {
+	return agent.SandboxRequired() && (name == "Bash" || name == "WebFetch")
 }
 
 // searchBackendEndpoints are the endpoints of the search backends. The
