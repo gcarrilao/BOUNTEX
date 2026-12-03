@@ -29,6 +29,13 @@ func TestLatestOperatorQuestion(t *testing.T) {
 	}
 }
 
+func TestAsSliceTypedRows(t *testing.T) {
+	rows := []map[string]any{{"id": "82"}}
+	if got := asSlice(map[string]any{"intents": rows}["intents"]); len(got) != 1 || asMap(got[0])["id"] != "82" {
+		t.Fatalf("typed rows lost: %v", got)
+	}
+}
+
 func TestMCPDispatchProtocol(t *testing.T) {
 	s := &Server{}
 	noAPI := func(context.Context, string, string, url.Values, any) (int, any, error) {

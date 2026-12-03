@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -78,6 +79,7 @@ func mcpErrf(format string, a ...any) error { return mcpToolError{fmt.Sprintf(fo
 // handleMCP serves POST /api/mcp-server (and answers GET/DELETE with 405).
 func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
+		log.Printf("[mcp] %s %s → 405 (no server stream)", r.Method, r.URL.Path)
 		w.Header().Set("Allow", "POST")
 		writeErr(w, http.StatusMethodNotAllowed, "this MCP endpoint offers no server-initiated stream; POST JSON-RPC messages")
 		return
@@ -115,6 +117,7 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, mcpResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &mcpError{-32700, "parse error"}})
 		return
 	}
+	log.Printf("[mcp] %s", m.Method)
 	resp, ok := s.mcpDispatch(r.Context(), api, m)
 	if !ok {
 		w.WriteHeader(http.StatusAccepted)

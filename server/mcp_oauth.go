@@ -22,7 +22,9 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"html/template"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -182,6 +184,7 @@ func redirectAllowed(raw string) bool {
 }
 
 func oauthErr(w http.ResponseWriter, code int, kind, desc string) {
+	log.Printf("[mcp-oauth] %d %s: %s", code, kind, desc)
 	writeJSON(w, code, map[string]any{"error": kind, "error_description": desc})
 }
 
@@ -380,6 +383,7 @@ func (s *Server) oauthToken(w http.ResponseWriter, r *http.Request) {
 	}
 	refresh := s.oauthSign("refresh", oauthRefresh{ClientID: clientID, Pwd: pwd,
 		Exp: time.Now().Add(oauthRefreshTTL).Unix(), Nonce: randToken(9)})
+	log.Printf("[mcp-oauth] token issued (grant=%s)", f.Get("grant_type"))
 	writeJSON(w, 200, map[string]any{
 		"access_token": access, "token_type": "Bearer", "expires_in": int(oauthAccessTTL.Seconds()),
 		"refresh_token": refresh, "scope": "bountex",
@@ -436,3 +440,26 @@ $("pass").addEventListener("keydown",e=>{if(e.key==="Enter")go()});
 if(!tok)$("pw").classList.remove("hidden");
 </script>{{end}}
 </div></body></html>`))
+
+// mcpTokenProblem says why a bearer token was refused on the MCP endpoint,
+// for the server log (it never echoes the token).
+func (s *Server) mcpTokenProblem(tok string) string {
+	if tok == "" {
+		return "no bearer token"
+	}
+	claims := &sessionClaims{}
+	_, _, err := jwt.NewParser().ParseUnverified(tok, claims)
+	if err != nil {
+		return "not a JWT (" + err.Error() + ")"
+	}
+	if !verifyJWT(tok, s.jwtKey, 0) {
+		if claims.ExpiresAt != nil && time.Now().After(claims.ExpiresAt.Time) {
+			return "expired at " + claims.ExpiresAt.Time.UTC().Format(time.RFC3339)
+		}
+		return "bad signature (issued with another key?)"
+	}
+	if s.pwdState.Load() == pwdUnreadable {
+		return "password version unreadable"
+	}
+	return fmt.Sprintf("password version mismatch (token %d, current %d)", claims.Pwd, s.pwdVersion.Load())
+}

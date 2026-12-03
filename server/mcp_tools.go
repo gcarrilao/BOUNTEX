@@ -636,8 +636,15 @@ func asMap(v any) map[string]any {
 }
 
 func asSlice(v any) []any {
-	if s, ok := v.([]any); ok {
+	switch s := v.(type) {
+	case []any:
 		return s
+	case []map[string]any: // tool helpers return typed rows (mcpIntents)
+		out := make([]any, len(s))
+		for i, m := range s {
+			out[i] = m
+		}
+		return out
 	}
 	return nil
 }
