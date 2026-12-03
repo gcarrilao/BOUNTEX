@@ -10,14 +10,9 @@ Self-hosted multi-agent offensive security for authorized bug-bounty. A planner 
 workers run real tools **as distinct user identities**, and every finding stays bound to the
 assets and HTTP traffic that prove it.
 
-<sub>An evolution of ARTEX — adding a native identity / role-aware layer: first-class accounts,
-per-role browser sessions, and cross-identity replay to surface broken access control (BOLA/BFLA).</sub>
-
-[![Release](https://img.shields.io/github/v/release/BaaRai/ARTEX?label=release&color=6b34db)](https://github.com/BaaRai/ARTEX/releases)
-[![License](https://img.shields.io/github/license/BaaRai/ARTEX?color=6b34db)](LICENSE)
-[![CI](https://github.com/BaaRai/ARTEX/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/BaaRai/ARTEX/actions/workflows/ci.yml)
-[![Go](https://img.shields.io/github/go-mod/go-version/BaaRai/ARTEX?color=6b34db)](go.mod)
-[![Discord](https://img.shields.io/badge/Discord-join%20the%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/VKyvMTcgXh)
+[![License](https://img.shields.io/github/license/gcarrilao/BOUNTEX?color=6b34db)](LICENSE)
+[![CI](https://github.com/gcarrilao/BOUNTEX/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gcarrilao/BOUNTEX/actions/workflows/ci.yml)
+[![Go](https://img.shields.io/github/go-mod/go-version/gcarrilao/BOUNTEX?color=6b34db)](go.mod)
 
 **[Quick start](#quick-start) · [Full guide →](docs/guide.md) · [First install →](INSTALL.md)**
 
@@ -46,8 +41,8 @@ autonomous action passes through scope, approval gates and budgets.
 > Requires **PostgreSQL**; exploration needs an **LLM** key (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, or set it in the UI).
 
 ```bash
-git clone https://github.com/BaaRai/ARTEX.git
-cd ARTEX
+git clone https://github.com/gcarrilao/BOUNTEX.git
+cd BOUNTEX
 cp .env.example .env            # set POSTGRES_PASSWORD (and optionally an LLM key)
 docker compose up -d --build    # builds from this checkout, starts PostgreSQL
 ```
@@ -96,9 +91,8 @@ then stops. The loop repeats until `prove_goal` closes the task.
 
 ## About & license
 
-BOUNTEX is the actively maintained continuation of **ARTEX**, originally by
-[Autumn-27](https://github.com/Autumn-27) — diverging with its own features (tracked in
-[CHANGELOG.md](CHANGELOG.md)) under the **AGPL-3.0** license.
+BOUNTEX is licensed under the **AGPL-3.0**. It builds on ARTEX by
+[Autumn-27](https://github.com/Autumn-27); changes are tracked in [CHANGELOG.md](CHANGELOG.md).
 
 > ⚠️ **BOUNTEX is an offensive-security tool.** Use it only against systems you own or are explicitly
 > authorized to test (your own lab, your organization's assets, or a bug-bounty / vulnerability
