@@ -48,6 +48,17 @@ type DockerBackend struct {
 	http  *http.Client
 	mu    sync.Mutex
 	tasks map[string]*taskContainers
+	// setup serializes ensureTask per task (taskID -> *sync.Mutex). Several
+	// workers of one task exec at once; without it two calls could both remove
+	// and recreate the task's proxy/worker (e.g. after a scope change) and the
+	// second create fails with 409 "name already in use".
+	setup sync.Map
+}
+
+// taskSetupLock returns the mutex that serializes container setup for taskID.
+func (b *DockerBackend) taskSetupLock(taskID string) *sync.Mutex {
+	m, _ := b.setup.LoadOrStore(taskID, &sync.Mutex{})
+	return m.(*sync.Mutex)
 }
 
 // NewDockerBackend creates a DockerBackend talking to cfg.SocketPath.
@@ -396,6 +407,10 @@ func scopeFingerprint(domains, cidrs []string) string {
 }
 
 func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDomains, scopeCIDRs []string) (*taskContainers, error) {
+	setup := b.taskSetupLock(taskID)
+	setup.Lock()
+	defer setup.Unlock()
+
 	b.mu.Lock()
 	tc := b.tasks[taskID]
 	b.mu.Unlock()
