@@ -3237,6 +3237,7 @@ function CreateTaskSheet({
   const [timeoutMin, setTimeoutMin] = React.useState(""); // task-level timeout (minutes); empty/0 = no limit
   const [heartbeatMin, setHeartbeatMin] = React.useState("10"); // planner heartbeat (minutes); default 10, minimum 10 (matching the backend)
   const [seedFirstIntent, setSeedFirstIntent] = React.useState(false); // dispatch a seed intent at creation so the worker starts without waiting for the first planner round; off by default, standard plan-then-execute
+  const [postExploitation, setPostExploitation] = React.useState(false); // allow escalating confirmed vulns (SQLi→RCE, bulk extraction, pivoting); off by default
   const [coverageEnabled, setCoverageEnabled] = React.useState(true); // asset coverage feature; on by default. Off = no coverage computed/displayed, no scope accumulation, scope-related tools hidden (company links unaffected)
   const [interceptRules, setInterceptRules] = React.useState<AssetInterceptRuleInput[]>([]); // task-level asset intercept rules (this task only, never entering the global table)
   const [credentials, setCredentials] = React.useState<TaskCredentialInput[]>([]); // test accounts declared at creation (#3); an empty password = the agent registers that account and records it
@@ -3307,6 +3308,7 @@ function CreateTaskSheet({
         seedFirstIntent,
         planHeartbeatSeconds: heartbeatSec,
         coverageEnabled,
+        postExploitation,
         interceptRules: interceptRules
           .map((r) => ({ ...r, pattern: r.pattern.trim() }))
           .filter((r) => r.pattern !== ""),
@@ -3625,6 +3627,21 @@ function CreateTaskSheet({
                   <p className="text-muted-foreground text-xs">
                     {t(
                       "When this much time has passed since the last planning round ended or the task started, with no triggers in between, a planning round fires automatically (deadlock backstop + wakes supervision of running workers). Minimum 10 minutes.",
+                    )}
+                  </p>
+                </div>
+                <div className="grid gap-2">
+                  <label htmlFor="post-exploitation" className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      id="post-exploitation"
+                      checked={postExploitation}
+                      onCheckedChange={(v) => setPostExploitation(!!v)}
+                    />
+                    {t("Allow post-exploitation")}
+                  </label>
+                  <p className="text-muted-foreground text-xs">
+                    {t(
+                      "Off by default: agents prove each vulnerability with the minimum needed and stop (no SQLi → RCE, shells, bulk data extraction, pivoting or persistence); the platform also blocks those techniques. Turn on only when the program explicitly allows demonstrating full impact.",
                     )}
                   </p>
                 </div>

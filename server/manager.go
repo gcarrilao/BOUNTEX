@@ -79,7 +79,10 @@ type Task struct {
 	llmMu                sync.RWMutex
 	// targetGate is the task's opt-in to the approval gate for asset targets.
 	// Atomic: it is switched through the API while tool calls read it.
-	targetGate  atomic.Bool
+	targetGate atomic.Bool
+	// postExploit is the task's post-exploitation switch (default off); the
+	// guard reads it per tool call through the target scope.
+	postExploit atomic.Bool
 	interceptor *intercept.Interceptor // owner of the target gate, handed to the scope
 
 	assessmentIdentity config.AssessmentIdentity // assigned by the manager before publishing the task
@@ -1043,6 +1046,7 @@ func taskFromPG(pt *pgdb.Task, store *pgdb.ExplorationStore, ic *intercept.Inter
 		interceptor: ic,
 	}
 	t.targetGate.Store(pt.TargetGate)
+	t.postExploit.Store(pt.PostExploitation)
 	return t
 }
 
@@ -1059,6 +1063,7 @@ func (m *Manager) taskFromPG(pt *pgdb.Task) *Task {
 func (t *Task) targetScope(wait time.Duration) intercept.TargetScope {
 	return intercept.TargetScope{
 		TaskID: t.ID, Enabled: t.targetGate.Load, WaitBound: wait, Interceptor: t.interceptor,
+		PostExploitation:   t.postExploit.Load,
 		AssessmentIdentity: t.assessmentIdentity,
 	}
 }
@@ -1117,6 +1122,7 @@ func (m *Manager) UpdateTaskMetadata(taskID string, patch pgdb.TaskPatch) (*Task
 	// planning round (edge or heartbeat) already respects the new value.
 	task.PlanQuietMode = updated.PlanQuietMode
 	task.targetGate.Store(updated.TargetGate)
+	task.postExploit.Store(updated.PostExploitation)
 	return task, nil
 }
 

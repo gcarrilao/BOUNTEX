@@ -651,6 +651,7 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 		constraints = constraintBlock(ts)
 		sysBody += constraints // inject the operation constraints (if any) into the system prompt, bounding exploration
 	}
+	sysBody += exploitPolicyBlock(ts)
 	system, boundary := deferredSystem(sysBody, def)
 	// The planner has no wall-clock budget of its own; when a deadline exists, clamp
 	// MaxDuration to the remainder so a running planning round enters wrap-up when the

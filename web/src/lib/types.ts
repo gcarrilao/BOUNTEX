@@ -39,6 +39,8 @@ export interface Task {
   source_task_ids?: string[]; // directly related tasks inherited as read-only context
   archive_blocked_by_task_id?: string; // live direct dependent that must be archived first
   company_ids?: number[]; // associated company scopes; current company assets join the task at creation
+  post_exploitation?: boolean; // escalation beyond proof allowed (default off), editable mid-run
+  target_gate?: boolean; // approval gate for new host:port targets
   coverage_enabled?: boolean; // asset coverage feature switch (fixed at creation, on by default); false = do not compute/show coverage
   planning?: TaskPlanning; // planner recovery state; task detail only, absent without a planner_progress row
 }

@@ -84,6 +84,9 @@ func (g *Guard) Hooks() *hook.Registry { return g.reg }
 func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) hook.Result {
 	intercept.TouchStatefulHeartbeat(ctx)
 	cmd := toolAuditCommand(ev)
+	if res, blocked := g.postExploitGate(ctx, ev, cmd); blocked {
+		return res
+	}
 	res := g.applyIntercept(ctx, ev, cmd)
 	if g.targetOnly {
 		// Not recorded on a pass: the audit ring is for the gated worker and chat
@@ -440,4 +443,25 @@ func (g *Guard) Audit() []AuditEntry {
 	out := make([]AuditEntry, len(g.audit))
 	copy(out, g.audit)
 	return out
+}
+
+// postExploitGate blocks unambiguous post-exploitation techniques when the
+// task's post-exploitation switch is off (intercept/postexploit.go). It runs
+// before the rules and the target gate: no approval can unlock it, only the
+// task switch.
+func (g *Guard) postExploitGate(ctx context.Context, ev hook.Event, cmd string) (hook.Result, bool) {
+	scope, ok := intercept.TargetScopeFromContext(ctx)
+	if !ok || scope.PostExploitation == nil || scope.PostExploitation() {
+		return hook.Result{}, false
+	}
+	reason, hit := intercept.MatchPostExploit(ev.ToolName, ev.Input)
+	if !hit {
+		if inner, input, wrapped := intercept.UnwrapExtraTool(ev.ToolName, ev.Input); wrapped {
+			reason, hit = intercept.MatchPostExploit(inner, input)
+		}
+	}
+	if !hit {
+		return hook.Result{}, false
+	}
+	return g.block(ev.ToolName, intercept.PostExploitBlockMessage(reason), cmd), true
 }

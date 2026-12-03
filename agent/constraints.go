@@ -47,3 +47,30 @@ func constraintBlock(ts *db.ExplorationStore) string {
 	b.WriteString("\n(Discovering a new target/port/host outside the constraints does not grant authorization: unless it falls within the allowed range above, record it as an out-of-scope fact and skip it — do not spawn intents or execute actions for it.)")
 	return b.String()
 }
+
+// exploitPolicyBlock renders the task's post-exploitation policy for the
+// planner/worker system prompt. It is always injected (independent of the
+// constraint-injection setting): it is a task setting, not an operator note.
+// The deterministic half lives in guard (intercept.MatchPostExploit).
+func exploitPolicyBlock(ts *db.ExplorationStore) string {
+	if ts == nil {
+		return ""
+	}
+	on, err := ts.PostExploitation()
+	if err != nil {
+		on = false
+	}
+	if on {
+		return "\n\n[Post-exploitation: ENABLED for this task] The operator allows escalating confirmed vulnerabilities " +
+			"(e.g. SQLi → OS command execution, credential reuse, pivoting) to demonstrate full impact. Stay within scope and " +
+			"keep changes reversible; record what you changed so it can be cleaned up."
+	}
+	return "\n\n[Post-exploitation: DISABLED for this task (highest priority, like an operation constraint)] " +
+		"Prove each vulnerability with the minimum needed to confirm it and its impact class, then stop and report it. " +
+		"Do NOT: escalate a confirmed bug into code/OS command execution (e.g. SQLi → COPY TO PROGRAM / xp_cmdshell / " +
+		"INTO OUTFILE, file write → webshell), open shells or reverse shells, read or write server files beyond a single " +
+		"harmless proof, extract data beyond one or two records that demonstrate access (no bulk dumps of users, orders " +
+		"or payment data), crack or reuse harvested credentials against other systems, pivot to internal hosts, or " +
+		"create persistence. Describe the escalation path in the report instead of executing it. Planner: do not create " +
+		"intents whose purpose is to weaponize, escalate or extract beyond proof of an already-confirmed finding."
+}

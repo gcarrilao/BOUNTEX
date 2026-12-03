@@ -42,7 +42,7 @@ func (s *Server) mcpTools() []mcpTool {
 				}
 				var rows []map[string]any
 				for _, t := range asSlice(asMap(out)["tasks"]) {
-					rows = append(rows, pick(asMap(t), "id", "name", "status", "paused", "queued", "goals_met", "goals_total", "in_flight", "findings", "target_gate", "last_activity_unix"))
+					rows = append(rows, pick(asMap(t), "id", "name", "status", "paused", "queued", "goals_met", "goals_total", "in_flight", "findings", "target_gate", "post_exploitation", "last_activity_unix"))
 				}
 				return map[string]any{"tasks": rows}, nil
 			},
@@ -87,8 +87,9 @@ func (s *Server) mcpTools() []mcpTool {
 						"password": sProp("string", "password (empty = the agent registers the account)"), "note": sProp("string", "role, e.g. victim / attacker"),
 					}, "domain", "username"),
 				},
-				"company_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "companies to link (their scope applies)"},
-				"target_gate": sProp("boolean", "ask the operator before each new host:port (default on for scoped tasks)"),
+				"company_ids":       map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "companies to link (their scope applies)"},
+				"target_gate":       sProp("boolean", "ask the operator before each new host:port (default on for scoped tasks)"),
+				"post_exploitation": sProp("boolean", "allow escalating confirmed vulns (SQLi→RCE, bulk extraction, pivoting). Default false: prove and stop"),
 			}, "description", "goal"),
 			Call: func(ctx context.Context, api mcpAPI, args map[string]any) (any, error) {
 				body := map[string]any{"name": argStr(args, "name"), "description": argStr(args, "description"), "goal": argStr(args, "goal")}
@@ -98,15 +99,17 @@ func (s *Server) mcpTools() []mcpTool {
 				if v, ok := args["company_ids"]; ok {
 					body["company_ids"] = v
 				}
-				if v, ok := argBool(args, "target_gate"); ok {
-					body["target_gate"] = v
+				for _, k := range []string{"target_gate", "post_exploitation"} {
+					if v, ok := argBool(args, k); ok {
+						body[k] = v
+					}
 				}
 				created, err := mcpCall(ctx, api, http.MethodPost, "/api/tasks", nil, body)
 				if err != nil {
 					return nil, err
 				}
 				id := fmt.Sprint(asMap(created)["id"])
-				out := map[string]any{"task": pick(asMap(created), "id", "name", "status", "target_gate")}
+				out := map[string]any{"task": pick(asMap(created), "id", "name", "status", "target_gate", "post_exploitation")}
 				var scopeResults []map[string]any
 				for _, e := range asSlice(args["scope"]) {
 					em := asMap(e)
@@ -140,9 +143,10 @@ func (s *Server) mcpTools() []mcpTool {
 		},
 		{
 			Name:        "task_update",
-			Description: "Change a running task's settings: target_gate (per host:port approvals), plan_quiet_mode, name, pinned.",
+			Description: "Change a running task's settings: target_gate (per host:port approvals), post_exploitation (allow escalation beyond proof; default off), plan_quiet_mode, name, pinned.",
 			Schema: mcpObj(map[string]any{"task_id": taskID, "target_gate": sProp("boolean", "approval gate for new targets"),
-				"plan_quiet_mode": sProp("boolean", "suppress redundant planning rounds"), "name": sProp("string", "new name"),
+				"plan_quiet_mode":   sProp("boolean", "suppress redundant planning rounds"),
+				"post_exploitation": sProp("boolean", "allow escalating confirmed vulns beyond proof"), "name": sProp("string", "new name"),
 				"pinned": sProp("boolean", "pin in the task list")}, "task_id"),
 			Call: func(ctx context.Context, api mcpAPI, args map[string]any) (any, error) {
 				id, err := argID(args, "task_id")
@@ -150,7 +154,7 @@ func (s *Server) mcpTools() []mcpTool {
 					return nil, err
 				}
 				body := map[string]any{}
-				for _, k := range []string{"target_gate", "plan_quiet_mode", "pinned"} {
+				for _, k := range []string{"target_gate", "post_exploitation", "plan_quiet_mode", "pinned"} {
 					if v, ok := argBool(args, k); ok {
 						body[k] = v
 					}
@@ -165,7 +169,7 @@ func (s *Server) mcpTools() []mcpTool {
 				if err != nil {
 					return nil, err
 				}
-				return pick(asMap(out), "id", "name", "status", "target_gate", "plan_quiet_mode", "pinned"), nil
+				return pick(asMap(out), "id", "name", "status", "target_gate", "post_exploitation", "plan_quiet_mode", "pinned"), nil
 			},
 		},
 		{

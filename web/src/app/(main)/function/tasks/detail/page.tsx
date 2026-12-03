@@ -5,7 +5,17 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
-import { ArchiveIcon, ArrowLeftIcon, BrainIcon, CheckIcon, CircleAlertIcon, PauseIcon, PlayIcon } from "lucide-react";
+import {
+  ArchiveIcon,
+  ArrowLeftIcon,
+  BrainIcon,
+  CheckIcon,
+  CircleAlertIcon,
+  PauseIcon,
+  PlayIcon,
+  ShieldCheckIcon,
+  SkullIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { StatusBadge } from "@/components/status-badge";
@@ -225,6 +235,49 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
   );
 }
 
+// PostExploitToggle flips the task's post-exploitation switch (off by default:
+// agents prove and stop; the platform blocks escalation techniques).
+function PostExploitToggle({ task, onUpdated }: { task: Task; onUpdated: () => void }) {
+  const [saving, setSaving] = React.useState(false);
+  const on = task.post_exploitation === true;
+  const flip = async () => {
+    if (
+      !on &&
+      !window.confirm(
+        t(
+          "Allow post-exploitation for this task? Agents may escalate confirmed vulnerabilities (e.g. SQLi → RCE, data extraction). Only enable it when the program allows it.",
+        ),
+      )
+    ) {
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.updateTask(task.id, { post_exploitation: !on });
+      onUpdated();
+    } catch (error) {
+      toast.error(t("Update failed: {error}", { error: (error as Error).message }));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button size="sm" variant={on ? "destructive" : "outline"} onClick={flip} disabled={saving}>
+          {on ? <SkullIcon data-icon="inline-start" /> : <ShieldCheckIcon data-icon="inline-start" />}
+          <span className="hidden lg:inline">{on ? t("Post-exploitation on") : t("Post-exploitation off")}</span>
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>
+        {on
+          ? t("Agents may escalate confirmed vulnerabilities. Click to turn off.")
+          : t("Agents prove each vulnerability and stop; escalation techniques are blocked. Click to allow.")}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 function TaskDetailInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -433,6 +486,7 @@ function TaskDetailInner() {
           </code>
           <Separator orientation="vertical" className="mx-1 hidden h-4 sm:block" />
           <TaskLLMControl task={task} profiles={profiles} onUpdated={load} />
+          <PostExploitToggle task={task} onUpdated={load} />
           <StatusBadge domain={terminal ? "task" : "engine"} value={terminal ? task.status : engineMode} dot />
           {planning && (
             <>

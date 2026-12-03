@@ -100,6 +100,11 @@ type TargetScope struct {
 	Interceptor    *Interceptor
 
 	AssessmentIdentity config.AssessmentIdentity // operator-configured identity of this task only
+
+	// PostExploitation reports the task's post-exploitation switch; nil (chat
+	// sessions) = not enforced. When it returns false the guard blocks
+	// MatchPostExploit hits.
+	PostExploitation func() bool
 }
 
 // WithTargetScope returns a child context carrying the target-gate scope of the

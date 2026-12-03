@@ -1,6 +1,7 @@
 package db
 
 import (
+	"database/sql"
 	"fmt"
 	"time"
 )
@@ -82,4 +83,15 @@ func (s *ExplorationStore) DeleteConstraint(id int64) error {
 		return fmt.Errorf("constraint does not exist")
 	}
 	return nil
+}
+
+// PostExploitation reports whether this exploration's task allows
+// post-exploitation (tasks.post_exploitation). Off when the row is missing.
+func (s *ExplorationStore) PostExploitation() (bool, error) {
+	var on bool
+	err := s.db.QueryRow(`SELECT post_exploitation FROM tasks WHERE exploration_id=$1 AND deleted_at IS NULL`, s.expID).Scan(&on)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return on, err
 }
