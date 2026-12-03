@@ -362,6 +362,24 @@ func (s *Server) mcpTools() []mcpTool {
 			},
 		},
 		{
+			Name: "task_message",
+			Description: "Send a message to a task's main agent (the orchestrator), like the task chat in the console: " +
+				"steer the planning, point out what to (re)verify, add context. Returns at once; the reply streams " +
+				"into the task's activity (see activity_tail session main).",
+			Schema: mcpObj(map[string]any{"task_id": taskID, "message": sProp("string", "the message")}, "task_id", "message"),
+			Call: func(ctx context.Context, api mcpAPI, args map[string]any) (any, error) {
+				id, err := argID(args, "task_id")
+				if err != nil {
+					return nil, err
+				}
+				msg := argStr(args, "message")
+				if msg == "" {
+					return nil, mcpErrf("missing required argument %q", "message")
+				}
+				return mcpCall(ctx, api, http.MethodPost, "/api/chat", url.Values{"task": {id}}, map[string]any{"message": msg})
+			},
+		},
+		{
 			Name: "approvals_list",
 			Description: "List approval requests (target gate pins per host:port, command approvals). Default: pending ones, " +
 				"optionally for one task; pass status to see decided ones of a task.",

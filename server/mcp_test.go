@@ -69,7 +69,7 @@ func TestMCPDispatchProtocol(t *testing.T) {
 			t.Fatalf("%s: schema not an object", name)
 		}
 	}
-	for _, want := range []string{"task_health", "workers_status", "activity_recent", "task_create", "scope_add", "operator_questions", "approval_decide", "intents_resume_paused"} {
+	for _, want := range []string{"task_health", "workers_status", "activity_recent", "task_create", "scope_add", "operator_questions", "approval_decide", "intents_resume_paused", "task_message"} {
 		if !seen[want] {
 			t.Fatalf("missing tool %s", want)
 		}
