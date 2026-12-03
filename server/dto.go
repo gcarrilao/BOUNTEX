@@ -51,6 +51,8 @@ type TaskDTO struct {
 	GoalsTotal         int                `json:"goals_total"`
 	GoalsMet           int                `json:"goals_met"`
 	InFlight           int                `json:"in_flight"`                // number of running Workers (intents with state=running)
+	FirstRunAt         int64              `json:"first_run_at,omitempty"`   // unix seconds of the first run (task timeout clock start)
+	DeadlineAt         int64              `json:"deadline_at,omitempty"`    // unix seconds the task timeout fires; 0 = no deadline
 	Findings           FindingSeverityDTO `json:"findings"`                 // findings registered for this task (findings table, bucketed by severity)
 	LLMProfileID       *int64             `json:"llm_profile_id,omitempty"` // LLM profile used for this task; nil = default
 	LLMProfileIDs      []int64            `json:"llm_profile_ids"`
@@ -147,6 +149,8 @@ func taskDTO(t *Task, status string) TaskDTO {
 		ID:                 t.ID,
 		ExplorationID:      t.ExpID,
 		Name:               lifecycle.Name,
+		FirstRunAt:         lifecycle.FirstRunAt,
+		DeadlineAt:         lifecycle.DeadlineAt,
 		CategoryID:         lifecycle.CategoryID,
 		CategoryName:       lifecycle.CategoryName,
 		Pinned:             lifecycle.PinnedAt > 0,
@@ -216,28 +220,32 @@ func trafficDTOs(ex []traffic.ExchangeMeta) []TrafficExchangeDTO {
 // ---- TaskNode (frontend "TaskNode") — frontier, intents, exploration graph nodes ----
 
 type TaskNodeDTO struct {
-	ID           string `json:"id"`
-	Type         string `json:"type"` // db Node.Kind
-	Payload      string `json:"payload,omitempty"`
-	Priority     int    `json:"priority"`
-	State        string `json:"state"`
-	Origin       string `json:"origin"`
-	TS           string `json:"ts"`
-	SourceTaskID string `json:"source_task_id,omitempty"`
-	Inherited    bool   `json:"inherited,omitempty"`
-	DeleteReason string `json:"delete_reason,omitempty"` // deletion reason when the intent is soft-deleted (state='deleted')
+	ID            string `json:"id"`
+	Type          string `json:"type"` // db Node.Kind
+	Payload       string `json:"payload,omitempty"`
+	Priority      int    `json:"priority"`
+	State         string `json:"state"`
+	Origin        string `json:"origin"`
+	TS            string `json:"ts"`
+	SourceTaskID  string `json:"source_task_id,omitempty"`
+	Inherited     bool   `json:"inherited,omitempty"`
+	DeleteReason  string `json:"delete_reason,omitempty"`  // deletion reason when the intent is soft-deleted (state='deleted')
+	Owner         string `json:"owner,omitempty"`          // worker holding (or last holding) the intent's claim
+	BlockedReason string `json:"blocked_reason,omitempty"` // why a blocked intent stopped
 }
 
 func taskNodeDTO(n *db.Node) TaskNodeDTO {
 	d := TaskNodeDTO{
-		ID:           i64s(n.ID),
-		Type:         n.Kind,
-		Payload:      rawString(n.Payload),
-		DeleteReason: n.DeleteReason,
-		Priority:     n.Priority,
-		State:        n.State,
-		Origin:       n.Origin,
-		TS:           rfc3339(n.CreatedAt),
+		ID:            i64s(n.ID),
+		Type:          n.Kind,
+		Payload:       rawString(n.Payload),
+		DeleteReason:  n.DeleteReason,
+		Owner:         n.Owner,
+		BlockedReason: n.BlockedReason,
+		Priority:      n.Priority,
+		State:         n.State,
+		Origin:        n.Origin,
+		TS:            rfc3339(n.CreatedAt),
 	}
 	if n.SourceTaskID > 0 {
 		d.SourceTaskID = i64s(n.SourceTaskID)

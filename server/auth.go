@@ -354,6 +354,10 @@ func (s *Server) requireAuth(h http.Handler) http.Handler {
 			return
 		}
 		tok := extractToken(r)
+		if p == mcpPath && !s.sessionOK(tok) {
+			// MCP clients discover the OAuth flow from this header (mcp_oauth.go).
+			w.Header().Set("WWW-Authenticate", s.mcpChallenge(r))
+		}
 		if tok == "" {
 			writeErr(w, 401, "Unauthorized")
 			return

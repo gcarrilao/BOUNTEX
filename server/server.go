@@ -51,6 +51,10 @@ type Server struct {
 	engine *Engine
 	ctx    context.Context
 
+	// mcpAPIHandler is the authenticated /api handler that MCP tool calls are
+	// replayed into (set in Handler; see mcp.go).
+	mcpAPIHandler http.Handler
+
 	skillDir string // root directory for skill subdirectories
 	jwtKey   []byte // HS256 signing key loaded from / generated into keyDir/jwt.key
 
@@ -78,6 +82,7 @@ type Server struct {
 	// pwdUnreadable when that counter could not be read; every session is
 	// rejected until login reads it again.
 	pwdVersion atomic.Int64
+	oauth      oauthCodes // MCP OAuth authorization codes (mcp_oauth.go)
 	pwdState   atomic.Int32
 	// authHashKey and authVersionKey override the settings keys. Empty uses
 	// the production keys. Tests set unique keys so a shared database is left alone.
@@ -1148,9 +1153,15 @@ func (s *Server) Handler() http.Handler {
 	// /api/* goes through CORS + JWT; everything else is served by the embedded
 	// frontend (public — auth is enforced client-side and on the API). With the
 	// no-embed build the webui handler just 404s (run `next dev` separately).
+	// MCP server (mcp.go): behind the same auth; tool calls replay into api.
+	// /api/mcp is taken by the management of the MCP servers BOUNTEX consumes.
+	mux.HandleFunc("/api/mcp-server", s.handleMCP)
+	mux.HandleFunc("POST /api/oauth/approve", s.oauthApprove)
 	api := cors(s.requireAuth(mux))
+	s.mcpAPIHandler = api
 	root := http.NewServeMux()
 	root.Handle("/api/", api)
+	s.registerOAuthRoutes(root)
 	webui := s.webuiHandler()
 	root.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		// Document-only headers; the shared ones come from securityHeaders.
