@@ -420,8 +420,12 @@ func (s *Server) mcpTools() []mcpTool {
 				}
 				var rows []map[string]any
 				for _, f := range asSlice(out) {
-					rows = append(rows, pick(asMap(f), "finding_id", "id", "severity", "vulnclass", "name", "status",
-						"verification_status", "poe_level", "traffic_count", "intent_id", "inherited"))
+					row := pick(asMap(f), "finding_id", "id", "severity", "vulnclass", "name", "status",
+						"verification_status", "poe_level", "traffic_count", "intent_id", "inherited")
+					if sum := fmt.Sprint(nz(asMap(f)["summary"])); sum != "" {
+						row["summary"] = clipStr(sum, 220)
+					}
+					rows = append(rows, row)
 				}
 				return map[string]any{"findings": rows, "count": len(rows)}, nil
 			},
