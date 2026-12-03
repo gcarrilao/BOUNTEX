@@ -23,6 +23,9 @@ type ExternalExchange struct {
 	RequestBody     string            `json:"requestBody"`
 	ResponseHeaders map[string]string `json:"responseHeaders"`
 	ResponseBody    string            `json:"responseBody"`
+	// TaskID attributes the exchange to a BOUNTEX task. Set by the server from
+	// the ingest request, never from the exchange JSON.
+	TaskID string `json:"-"`
 }
 
 // RecordExternal stores an externally captured exchange through the same
@@ -68,7 +71,7 @@ func (t *Traffic) RecordExternal(e ExternalExchange) error {
 	now := time.Now()
 	id := fmt.Sprintf("%d-%04d", now.Unix(), n%10000)
 
-	if err := t.insertExchange(id, now.Unix(), host, method, db.TemplatePath(u.EscapedPath()), u.String(), status, respCT, len(e.RequestBody), len(e.ResponseBody), reqHead, reqB, respHead, respB); err != nil {
+	if err := t.insertExchange(id, now.Unix(), host, method, db.TemplatePath(u.EscapedPath()), u.String(), status, respCT, len(e.RequestBody), len(e.ResponseBody), reqHead, reqB, respHead, respB, e.TaskID); err != nil {
 		slog.Error("[traffic] failed to ingest external exchange", "url", u.String(), "err", err)
 		return err
 	}
@@ -78,7 +81,7 @@ func (t *Traffic) RecordExternal(e ExternalExchange) error {
 // insertExchange writes the index row, the body row, blob references and the
 // FTS entry inside one transaction. record() and RecordExternal share it so
 // both capture paths stay byte-identical in storage layout.
-func (t *Traffic) insertExchange(id string, ts int64, host, method, urlTemplate, rawURL string, status int, contentType string, reqLen, respLen int, reqHead string, reqB storedBody, respHead string, respB storedBody) error {
+func (t *Traffic) insertExchange(id string, ts int64, host, method, urlTemplate, rawURL string, status int, contentType string, reqLen, respLen int, reqHead string, reqB storedBody, respHead string, respB storedBody, taskID string) error {
 	tx, err := t.db.Begin()
 	if err != nil {
 		return fmt.Errorf("beginning transaction: %w", err)
@@ -90,9 +93,9 @@ func (t *Traffic) insertExchange(id string, ts int64, host, method, urlTemplate,
 	if _, err := tx.Exec(`DELETE FROM exchange_rewrites WHERE exchange_id=?`, id); err != nil {
 		return fmt.Errorf("clearing rewrite trace: %w", err)
 	}
-	res, err := tx.Exec(`INSERT OR REPLACE INTO exchanges(id,ts,host,method,url_template,url,status,content_type,req_len,resp_len,path)
-VALUES(?,?,?,?,?,?,?,?,?,?,'')`,
-		id, ts, host, method, urlTemplate, rawURL, status, contentType, reqLen, respLen)
+	res, err := tx.Exec(`INSERT OR REPLACE INTO exchanges(id,ts,host,method,url_template,url,status,content_type,req_len,resp_len,path,task_id)
+VALUES(?,?,?,?,?,?,?,?,?,?,'',?)`,
+		id, ts, host, method, urlTemplate, rawURL, status, contentType, reqLen, respLen, taskID)
 	if err != nil {
 		return fmt.Errorf("writing index: %w", err)
 	}
@@ -134,7 +137,10 @@ func validateExternalHeaders(h map[string]string) error {
 		if !validHeaderName(k) {
 			return fmt.Errorf("invalid header name %q", k)
 		}
-		if strings.ContainsAny(v, "\r\n\x00") {
+		// A bare \n separates repeated values (Chrome joins Set-Cookie that
+		// way); toHeaderMap splits them under the same name, so no line can
+		// forge another header. \r and NUL are never valid.
+		if strings.ContainsAny(v, "\r\x00") {
 			return fmt.Errorf("header %s contains a line break", k)
 		}
 	}
@@ -144,7 +150,9 @@ func validateExternalHeaders(h map[string]string) error {
 func toHeaderMap(flat map[string]string) map[string][]string {
 	m := make(map[string][]string, len(flat))
 	for k, v := range flat {
-		m[k] = []string{v}
+		for _, part := range strings.Split(v, "\n") {
+			m[k] = append(m[k], strings.TrimSpace(part))
+		}
 	}
 	return m
 }

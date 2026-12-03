@@ -220,6 +220,11 @@ worker remains confined to the intent it claimed.
   - Load the unpacked extension from `extension/` (Chrome/Edge: Developer Mode → Load unpacked);
   - In the popup, set your BOUNTEX URL and token, then press **Start capture** on the tab you are
     browsing;
+  - Optionally pick a **Task** (exchanges are attributed to it) and an **Identity** name such as
+    `attacker`: your logged-in session (the bearer or cookies of the task's in-scope hosts) becomes
+    that task identity, ready for `authz_matrix` and the `identity_*` tools. A request with
+    `Authorization` wins over cookie-only page loads, cookies merge across batches, and later
+    batches keep the identity fresh. Use one browser profile per identity;
   - Use the site normally; text requests/responses are batched to `POST /api/traffic/ingest`
     (authenticated). Binary bodies (images, fonts) are skipped, bodies are truncated at 256 KiB,
     batches are capped at 50 entries;

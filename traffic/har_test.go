@@ -596,7 +596,7 @@ func TestHARExportBinaryNearCapFitsUnderImportLimit(t *testing.T) {
 	reqHead := "GET /big.bin HTTP/1.1\nHost: cap.example\n" + strings.Repeat("X-Pad: 0123456789\n", 10)
 	respHead := "HTTP/1.1 200 OK\nContent-Type: application/octet-stream\n"
 	if err := src.insertExchange("bin-near-cap", 1700000100, "cap.example", "GET", "/big.bin",
-		"https://cap.example/big.bin", 200, "application/octet-stream", 0, len(binBody), reqHead, storedBody{}, respHead, respB); err != nil {
+		"https://cap.example/big.bin", 200, "application/octet-stream", 0, len(binBody), reqHead, storedBody{}, respHead, respB, ""); err != nil {
 		t.Fatal(err)
 	}
 

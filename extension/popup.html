@@ -6,22 +6,37 @@
     body { font: 13px system-ui, sans-serif; width: 320px; margin: 0; padding: 12px; }
     h1 { font-size: 14px; margin: 0 0 10px; }
     label { display: block; margin: 8px 0 2px; color: #444; }
-    input { width: 100%; box-sizing: border-box; padding: 5px; }
+    input, select { width: 100%; box-sizing: border-box; padding: 5px; }
     button { margin-top: 10px; padding: 6px 12px; cursor: pointer; }
-    #start { background: #1d4ed8; color: #fff; border: 0; border-radius: 4px; }
+    #start { background: #6b34db; color: #fff; border: 0; border-radius: 4px; }
     #stop { background: #eee; border: 1px solid #ccc; border-radius: 4px; }
-    #status { margin-top: 10px; line-height: 1.5; color: #333; }
+    #status { margin-top: 10px; line-height: 1.5; color: #333; white-space: pre-wrap; }
     #error { color: #b91c1c; white-space: pre-wrap; }
     .muted { color: #777; font-size: 11px; margin-top: 10px; line-height: 1.4; }
+    fieldset { border: 1px solid #ddd; border-radius: 4px; margin: 10px 0 0; padding: 4px 8px 8px; }
+    legend { color: #555; font-size: 12px; }
   </style>
 </head>
 <body>
-  <h1>ARTEX Traffic Capture</h1>
+  <h1>BOUNTEX Traffic Capture</h1>
 
-  <label for="serverUrl">ARTEX URL</label>
+  <label for="serverUrl">BOUNTEX URL</label>
   <input id="serverUrl" placeholder="http://localhost:8787" />
   <label for="token">Token</label>
-  <input id="token" type="password" placeholder="ARTEX JWT (localStorage artex_token)" />
+  <input id="token" type="password" placeholder="console JWT (localStorage artex_token)" />
+
+  <fieldset>
+    <legend>Attribute to a task (optional)</legend>
+    <label for="task">Task</label>
+    <select id="task"><option value="">— none (global traffic) —</option></select>
+    <label for="identity">Identity</label>
+    <input id="identity" placeholder="e.g. attacker, victim, admin" list="identityNames" />
+    <datalist id="identityNames">
+      <option value="attacker"></option>
+      <option value="victim"></option>
+      <option value="admin"></option>
+    </datalist>
+  </fieldset>
 
   <button id="save">Save settings</button>
   <button id="start">Start capture</button>
@@ -33,9 +48,11 @@
 
   <p class="muted">
     Start on the tab you are browsing, log in and use the app normally;
-    captured text requests/responses land in your local ARTEX traffic store
-    (Traffic page) as evidence. Stop when done. Binary bodies (images, fonts)
-    are skipped.
+    captured text requests/responses land in your BOUNTEX traffic store as
+    evidence. With a task, they are attributed to it. With an identity too,
+    your logged-in session (bearer / cookies of in-scope hosts) becomes that
+    task identity, so the agents can act as it. Use one browser profile per
+    identity. Binary bodies (images, fonts) are skipped.
   </p>
 
   <script src="popup.js"></script>

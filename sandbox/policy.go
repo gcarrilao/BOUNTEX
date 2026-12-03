@@ -185,6 +185,16 @@ func ParseCSV(raw string) []string {
 	return out
 }
 
+// HostInScope reports whether host (a name or an IP literal) is inside the
+// task scope, without resolving it.
+func (p *EgressPolicy) HostInScope(host string) bool {
+	h := strings.Trim(strings.TrimSpace(host), "[]")
+	if addr, err := netip.ParseAddr(h); err == nil {
+		return p.ipInScopeCIDR(addr)
+	}
+	return p.domainAllowed(h)
+}
+
 func (p *EgressPolicy) domainAllowed(host string) bool {
 	h := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
 	if h == "" {

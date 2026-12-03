@@ -1,8 +1,10 @@
-// ARTEX Traffic Capture — background service worker.
+// BOUNTEX Traffic Capture — background service worker.
 //
 // Captures the network activity of one tab through the chrome.debugger API
-// (Network domain) and pushes text request/response pairs to the ARTEX
-// ingest endpoint in batches. State lives in chrome.storage.session so the
+// (Network domain) and pushes text request/response pairs to the BOUNTEX
+// ingest endpoint in batches. The task and identity chosen at Start go with
+// every batch: the exchanges are attributed to the task, and the server turns
+// the in-scope session material into that task identity. State lives in chrome.storage.session so the
 // popup and the (short-lived) service worker share one view; the queue is
 // deliberately in-memory — a browser restart drops unsent entries, which is
 // the acceptable failure mode for a manual capture session.
@@ -22,6 +24,9 @@ let session = {
   ingested: 0,
   failed: 0,
   lastError: "",
+  task: "",
+  identity: "",
+  identityStatus: "",
 };
 
 async function saveState() {
@@ -32,12 +37,16 @@ async function saveState() {
     failed: session.failed,
     lastError: session.lastError,
     queued: session.queue.length,
+    task: session.task,
+    identity: session.identity,
+    identityStatus: session.identityStatus,
   });
 }
 
 async function getConfig() {
-  const { serverUrl = "", token = "" } = await chrome.storage.local.get(["serverUrl", "token"]);
-  return { serverUrl: serverUrl.replace(/\/+$/, ""), token };
+  const { serverUrl = "", token = "", task = "", identity = "" } =
+    await chrome.storage.local.get(["serverUrl", "token", "task", "identity"]);
+  return { serverUrl: serverUrl.replace(/\/+$/, ""), token, task: String(task || "").trim(), identity: String(identity || "").trim() };
 }
 
 async function getActiveTabId() {
@@ -47,9 +56,12 @@ async function getActiveTabId() {
 
 async function start() {
   if (session.capturing) return { ok: true };
-  const { serverUrl, token } = await getConfig();
+  const { serverUrl, token, task, identity } = await getConfig();
   if (!serverUrl || !token) {
-    return { ok: false, error: "Set the ARTEX URL and token first." };
+    return { ok: false, error: "Set the BOUNTEX URL and token first." };
+  }
+  if (identity && !task) {
+    return { ok: false, error: "An identity needs a task: pick the task first." };
   }
   const tabId = await getActiveTabId();
   if (tabId == null) return { ok: false, error: "No active tab." };
@@ -59,7 +71,8 @@ async function start() {
     return { ok: false, error: `attach failed: ${e.message}` };
   }
   await chrome.debugger.sendCommand({ tabId }, "Network.enable", {});
-  session = { ...session, capturing: true, tabId, queue: [], requests: new Map(), ingested: 0, failed: 0, lastError: "" };
+  session = { ...session, capturing: true, tabId, queue: [], requests: new Map(), ingested: 0, failed: 0, lastError: "",
+    task, identity, identityStatus: identity ? `identity "${identity}": waiting for a logged-in in-scope request` : "" };
   chrome.action.setBadgeText({ text: "REC" });
   chrome.action.setBadgeBackgroundColor({ color: "#c2410c" });
   await saveState();
@@ -150,13 +163,18 @@ async function flush() {
     const res = await fetch(`${serverUrl}/api/traffic/ingest`, {
       method: "POST",
       headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ exchanges: batch }),
+      body: JSON.stringify({ exchanges: batch, task: session.task || undefined, identity: session.identity || undefined }),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
     const out = await res.json();
     session.ingested += out.ingested || 0;
     session.failed += out.failed || 0;
     session.lastError = out.failed ? `${out.failed} entries rejected by the server` : "";
+    if (out.identity) {
+      session.identityStatus = `✓ identity "${out.identity.name}" = ${out.identity.host} (${out.identity.auth})`;
+    } else if (out.identity_error) {
+      session.identityStatus = `identity error: ${out.identity_error}`;
+    }
   } catch (e) {
     // put the batch back (oldest first) but cap the queue so a dead server
     // cannot grow memory unbounded
@@ -220,6 +238,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           failed: session.failed,
           queued: session.queue.length,
           lastError: session.lastError,
+          task: session.task,
+          identity: session.identity,
+          identityStatus: session.identityStatus,
           configured: !!(await getConfig()).serverUrl,
         });
         return;

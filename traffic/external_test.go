@@ -83,3 +83,25 @@ func TestRecordExternalRejectsBadInput(t *testing.T) {
 		t.Fatalf("rejected exchanges were stored: count=%d", n)
 	}
 }
+
+// Chrome reports repeated response headers (Set-Cookie) as one value joined
+// by \n: the exchange is kept, each value on its own line under its name.
+func TestRecordExternalSplitsJoinedHeaders(t *testing.T) {
+	tr, _ := openTraffic(t)
+	if err := tr.RecordExternal(ExternalExchange{Method: "POST", URL: "https://api.example.com/login", Status: 200,
+		ResponseHeaders: map[string]string{"set-cookie": "sid=1; Path=/\nlang=es; Path=/"}}); err != nil {
+		t.Fatal(err)
+	}
+	rows, _, err := tr.Page(PageQuery{RespMin: -1, RespMax: -1}, 0, 5)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("rows %d %v", len(rows), err)
+	}
+	_, resp, err := tr.Get(rows[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	low := strings.ToLower(resp)
+	if !strings.Contains(low, "set-cookie: sid=1; path=/") || !strings.Contains(low, "set-cookie: lang=es; path=/") {
+		t.Fatalf("joined Set-Cookie not split: %q", resp)
+	}
+}

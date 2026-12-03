@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http/httptest"
 	"path/filepath"
@@ -104,5 +105,84 @@ func TestTrafficIngestRequiresAuth(t *testing.T) {
 	s.Handler().ServeHTTP(w, r)
 	if w.Code != 401 {
 		t.Fatalf("unauthenticated ingest status = %d, want 401", w.Code)
+	}
+}
+
+// With task and identity, the batch is attributed to the task and the
+// operator's in-scope session becomes the task identity: a bearer request wins
+// over page loads, out-of-scope hosts are ignored, cookies merge across
+// batches, and a cookie-only batch does not replace an API identity.
+func TestTrafficIngestIdentity(t *testing.T) {
+	s, request := ingestServer(t)
+	w := request("POST", "/api/tasks", `{"name":"ext","description":"ext","goal":"Probe the lab target at https://app.lab.example for access control issues and record evidence.","target_gate":false}`)
+	if w.Code != 200 && w.Code != 201 {
+		t.Fatalf("create task: %d %s", w.Code, w.Body)
+	}
+	var created struct {
+		Task struct {
+			ID string `json:"id"`
+		} `json:"task"`
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &created)
+	id := created.Task.ID
+	if id == "" {
+		id = created.ID
+	}
+	if id == "" {
+		t.Fatalf("no task id in %s", w.Body)
+	}
+	_ = request("POST", "/api/tasks/"+id+"/control", `{"action":"pause"}`)
+	if w := request("POST", "/api/tasks/"+id+"/scope", `{"kind":"root_domain","value":"lab.example"}`); w.Code >= 300 {
+		t.Fatalf("scope: %d %s", w.Code, w.Body)
+	}
+
+	batch := func(identity string, exs ...string) map[string]any {
+		t.Helper()
+		w := request("POST", "/api/traffic/ingest", `{"task":"`+id+`","identity":"`+identity+`","exchanges":[`+strings.Join(exs, ",")+`]}`)
+		if w.Code != 200 {
+			t.Fatalf("ingest: %d %s", w.Code, w.Body)
+		}
+		var out map[string]any
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return out
+	}
+	ex := func(u, reqH, respH string) string {
+		return `{"method":"GET","url":"` + u + `","status":200,"requestHeaders":` + reqH + `,"responseHeaders":` + respH + `}`
+	}
+	out := batch("attacker",
+		ex("https://app.lab.example/", `{"cookie":"sid=1; theme=dark"}`, `{}`),
+		ex("https://api.lab.example/v2/me", `{"authorization":"Bearer tok-A","cookie":"sid=1"}`, `{}`),
+		ex("https://www.google-analytics.com/collect", `{"cookie":"_ga=evil","authorization":"Bearer not-ours"}`, `{}`),
+	)
+	got, _ := out["identity"].(map[string]any)
+	if got["host"] != "https://api.lab.example" || got["auth"] != "bearer" {
+		t.Fatalf("identity: %v", out)
+	}
+	tid, _ := parseTaskID(id)
+	ident, err := s.m.pg.Identity(tid, "attacker")
+	if err != nil || ident.Parts.Bearer != "tok-A" || ident.Source != "user" {
+		t.Fatalf("stored identity: %+v %v", ident, err)
+	}
+	// A later API call adds a cookie; the bearer refreshes and the jar merges.
+	batch("attacker", ex("https://api.lab.example/v2/orders", `{"authorization":"Bearer tok-A2","cookie":"csrf=9"}`, `{"set-cookie":"sid=2; Path=/\nlang=es; Path=/"}`))
+	ident, _ = s.m.pg.Identity(tid, "attacker")
+	if ident.Parts.Bearer != "tok-A2" || !strings.Contains(ident.Parts.Cookie, "sid=2") || !strings.Contains(ident.Parts.Cookie, "csrf=9") || !strings.Contains(ident.Parts.Cookie, "lang=es") {
+		t.Fatalf("merged identity: %+v", ident.Parts)
+	}
+	// Page loads with cookies only do not replace the API identity.
+	if out := batch("attacker", ex("https://app.lab.example/home", `{"cookie":"sid=3"}`, `{}`)); out["identity"] != nil {
+		t.Fatalf("cookie-only batch replaced the identity: %v", out)
+	}
+	// The exchanges carry the task.
+	if _, n, _ := s.m.Traffic().Page(traffic.PageQuery{TaskID: id, RespMin: -1, RespMax: -1}, 0, 50); n != 5 {
+		t.Fatalf("task %s has %d exchanges, want 5", id, n)
+	}
+	// identity without task is refused; an unknown task is 404.
+	if w := request("POST", "/api/traffic/ingest", `{"identity":"x","exchanges":[`+ex("https://app.lab.example/", `{}`, `{}`)+`]}`); w.Code != 400 {
+		t.Fatalf("identity without task: %d", w.Code)
+	}
+	if w := request("POST", "/api/traffic/ingest", `{"task":"999999","exchanges":[`+ex("https://app.lab.example/", `{}`, `{}`)+`]}`); w.Code != 404 {
+		t.Fatalf("unknown task: %d", w.Code)
 	}
 }
