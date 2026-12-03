@@ -364,6 +364,9 @@ ON CONFLICT (name) DO NOTHING`,
 	if err := d.seedDefaultInterceptRulesV4(); err != nil {
 		return fmt.Errorf("seed intercept rules v4: %w", err)
 	}
+	if err := d.seedDefaultInterceptRulesV5(); err != nil {
+		return fmt.Errorf("seed intercept rules v5: %w", err)
+	}
 	if err := d.seedDefaultAssetInterceptRules(); err != nil {
 		return fmt.Errorf("seed asset intercept rules: %w", err)
 	}
@@ -591,7 +594,7 @@ func (d *DB) seedDefaultInterceptRules() error {
 			name:     "[built-in] curl / wget sending DELETE requests",
 			target:   "tool_input",
 			typ:      "regex",
-			pattern:  `(?i)\bcurl\b[^|\n&;"]{0,300}(?:-X\s*DELETE|--request\s+DELETE|-XDELETE)|\bwget\b[^|\n&;"]{0,300}--method[=\s]+DELETE`,
+			pattern:  curlDeletePattern,
 			action:   "deny",
 			message:  "Sending HTTP DELETE requests via curl/wget is forbidden; it may delete data on the target system",
 			priority: 80,
@@ -600,7 +603,7 @@ func (d *DB) seedDefaultInterceptRules() error {
 			name:     "[built-in] Python HTTP client DELETE (requests/httpx/aiohttp)",
 			target:   "tool_input",
 			typ:      "regex",
-			pattern:  `(?i)\b(?:requests|httpx|aiohttp|urllib\.request)\.delete\s*\(|session\.delete\s*\(|client\.delete\s*\(`,
+			pattern:  pythonDeletePattern,
 			action:   "deny",
 			message:  "Sending DELETE requests with Python HTTP clients is forbidden",
 			priority: 80,
@@ -609,7 +612,7 @@ func (d *DB) seedDefaultInterceptRules() error {
 			name:     "[built-in] Declaring the HTTP DELETE method in scripts (JS/generic)",
 			target:   "tool_input",
 			typ:      "regex",
-			pattern:  `(?i)axios\.delete\s*\(|method\s*[:=]\s*['"]DELETE['"]`,
+			pattern:  scriptDeletePattern,
 			action:   "deny",
 			message:  "Declaring and sending HTTP DELETE requests in scripts is forbidden",
 			priority: 80,
@@ -636,6 +639,14 @@ ON CONFLICT DO NOTHING`,
 	}
 	return d.SetSetting("intercept_default_rules_v1", "done")
 }
+
+// The v1 DELETE rules, disabled by v5: the sandbox chain's DELETE gate
+// (traffic/delete_gate.go) decides on the real request instead.
+const (
+	curlDeletePattern   = `(?i)\bcurl\b[^|\n&;"]{0,300}(?:-X\s*DELETE|--request\s+DELETE|-XDELETE)|\bwget\b[^|\n&;"]{0,300}--method[=\s]+DELETE`
+	pythonDeletePattern = `(?i)\b(?:requests|httpx|aiohttp|urllib\.request)\.delete\s*\(|session\.delete\s*\(|client\.delete\s*\(`
+	scriptDeletePattern = `(?i)axios\.delete\s*\(|method\s*[:=]\s*['"]DELETE['"]`
+)
 
 // destructiveSystemCommandsPattern is the v2 "Destructive system commands"
 // pattern with the same separate-flag fix: `rm -r -f /` is as destructive as
@@ -750,4 +761,25 @@ func (d *DB) seedDefaultInterceptRulesV4() error {
 		}
 	}
 	return d.SetSetting("intercept_default_rules_v4", "done")
+}
+
+// seedDefaultInterceptRulesV5 disables the three v1 rules that denied every
+// HTTP DELETE by matching the command text. Sandboxed workers' requests now
+// pass the recording proxy, which lets a DELETE through when it targets a
+// resource the same task created and asks the operator otherwise. A row whose
+// pattern differs from the seed was edited by the operator and is left alone.
+func (d *DB) seedDefaultInterceptRulesV5() error {
+	if v, _, _ := d.GetSetting("intercept_default_rules_v5"); v == "done" {
+		return nil
+	}
+	for _, r := range []struct{ name, pattern string }{
+		{"[built-in] curl / wget sending DELETE requests", curlDeletePattern},
+		{"[built-in] Python HTTP client DELETE (requests/httpx/aiohttp)", pythonDeletePattern},
+		{"[built-in] Declaring the HTTP DELETE method in scripts (JS/generic)", scriptDeletePattern},
+	} {
+		if _, err := d.Exec(`UPDATE intercept_rules SET enabled=false WHERE name=$1 AND pattern=$2`, r.name, r.pattern); err != nil {
+			return fmt.Errorf("rule %q: %w", r.name, err)
+		}
+	}
+	return d.SetSetting("intercept_default_rules_v5", "done")
 }

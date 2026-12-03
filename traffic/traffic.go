@@ -279,6 +279,10 @@ type Traffic struct {
 	// chain attributes sandboxed workers' connections to their task and sends
 	// them back through the task's egress proxy (chain.go). Nil = off.
 	chain atomic.Pointer[chainState]
+	// deleteAsk asks the operator about a DELETE a task did not earn, and owned
+	// holds the ids each task created (delete_gate.go).
+	deleteAsk atomic.Pointer[DeleteAsk]
+	owned     sync.Map // task id -> *ownedSet
 	// rewriteRules is the compiled snapshot of the rewrite rules, replaced as a
 	// whole by SetRewriteRules and applied by the sink (rewrite_flow.go).
 	rewriteRules atomic.Pointer[rewrite.Set]

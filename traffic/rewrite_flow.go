@@ -504,6 +504,7 @@ func (s *sink) Response(f *mproxy.Flow) {
 	if f.Request == nil || f.Response == nil {
 		return
 	}
+	s.t.noteCreated(f)
 	if v, bypassed := s.bypass.LoadAndDelete(keyOf(f)); bypassed {
 		id := s.t.recordFlow(f)
 		if nonce, ok := v.(string); ok {

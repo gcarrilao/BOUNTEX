@@ -1,9 +1,11 @@
 package traffic
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/Autumn-27/artex/chain"
@@ -130,5 +132,87 @@ func TestExchangeTaskFilter(t *testing.T) {
 	}
 	if _, n, _ := tr.Page(PageQuery{RespMin: -1, RespMax: -1}, 0, 10); n != 3 {
 		t.Fatalf("unfiltered total %d", n)
+	}
+}
+
+func TestDeleteGateOwnership(t *testing.T) {
+	tr, err := Open(t.TempDir(), "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tr.Close()
+	const secret = "runner-secret"
+	tr.SetSandboxChain(secret, "", func(task string) string { return "artex-egress-" + task + ":3128" })
+	var asked []string
+	answer := false
+	tr.SetDeleteGate(func(_ context.Context, task, rawURL, _ string) bool {
+		asked = append(asked, task+" "+rawURL)
+		return answer
+	})
+	s := &sink{t: tr}
+	conn := &addrConn{local: tcpAddr("127.0.0.1:8788"), remote: tcpAddr("172.30.0.5:40000")}
+	s.Requestheaders(chainFlow(conn, http.MethodConnect, chain.BasicAuth("task-7", chain.TaskToken(secret, "7"))))
+
+	flow := func(method, raw string) *mproxy.Flow {
+		f := chainFlow(conn, method, "")
+		f.Request.URL, _ = url.Parse(raw)
+		return f
+	}
+	// Task 7 creates video 12 (body id) and order 88 (Location), and the
+	// response names the owner, user 5, which must not count as created.
+	create := flow(http.MethodPost, "https://crapi.lab/identity/api/v2/user/videos")
+	create.Response = &mproxy.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}},
+		Body: []byte(`{"id":12,"video_id":13,"video_name":"x","user_id":5,"owner":{"id":5}}`)}
+	tr.noteCreated(create)
+	order := flow(http.MethodPost, "https://crapi.lab/workshop/api/shop/orders")
+	order.Response = &mproxy.Response{StatusCode: 201, Header: http.Header{"Location": {"/workshop/api/shop/orders/88"}}}
+	tr.noteCreated(order)
+	failed := flow(http.MethodPost, "https://crapi.lab/workshop/api/shop/coupons")
+	failed.Response = &mproxy.Response{StatusCode: 400, Header: http.Header{}, Body: []byte(`{"id":77}`)}
+	tr.noteCreated(failed)
+
+	for _, u := range []string{
+		"https://crapi.lab/identity/api/v2/admin/videos/12",
+		"https://crapi.lab/workshop/api/shop/orders/88",
+		"https://crapi.lab/identity/api/v2/admin/videos?video_id=12",
+		"https://crapi.lab/identity/api/v2/admin/videos/13",
+	} {
+		f := flow(http.MethodDelete, u)
+		s.Requestheaders(f)
+		if f.Response != nil {
+			t.Fatalf("own resource refused: %s", u)
+		}
+	}
+	if len(asked) != 0 {
+		t.Fatalf("own deletes were put to the operator: %v", asked)
+	}
+	for _, u := range []string{
+		"https://crapi.lab/identity/api/v2/admin/users/5",
+		"https://crapi.lab/workshop/api/shop/coupons/77",
+	} {
+		f := flow(http.MethodDelete, u)
+		s.Requestheaders(f)
+		if f.Response == nil || f.Response.StatusCode != http.StatusForbidden {
+			t.Fatalf("foreign delete not held: %s", u)
+		}
+	}
+	if len(asked) != 2 || !strings.HasPrefix(asked[0], "7 ") {
+		t.Fatalf("asked %v", asked)
+	}
+	answer = true
+	f := flow(http.MethodDelete, "https://crapi.lab/identity/api/v2/admin/users/5")
+	s.Requestheaders(f)
+	if f.Response != nil {
+		t.Fatal("approved delete refused")
+	}
+	// Another task does not inherit task 7's resources.
+	other := &addrConn{local: tcpAddr("127.0.0.1:8788"), remote: tcpAddr("172.30.0.8:40000")}
+	s.Requestheaders(chainFlow(other, http.MethodConnect, chain.BasicAuth("task-8", chain.TaskToken(secret, "8"))))
+	answer = false
+	g := chainFlow(other, http.MethodDelete, "")
+	g.Request.URL, _ = url.Parse("https://crapi.lab/identity/api/v2/admin/videos/12")
+	s.Requestheaders(g)
+	if g.Response == nil {
+		t.Fatal("task 8 deleted task 7's video without approval")
 	}
 }

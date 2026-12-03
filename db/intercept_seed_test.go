@@ -167,3 +167,43 @@ func TestSeedDefaultInterceptRulesV4RewritesOldPattern(t *testing.T) {
 		t.Errorf("an operator-edited pattern was rewritten: %q", got)
 	}
 }
+
+// The v5 seed disables the three v1 DELETE rules (the proxy's DELETE gate
+// replaces them) and leaves an operator-edited one as it is.
+func TestSeedDefaultInterceptRulesV5DisablesDeleteRules(t *testing.T) {
+	d := openTargetDB(t)
+	names := []string{
+		"[built-in] curl / wget sending DELETE requests",
+		"[built-in] Python HTTP client DELETE (requests/httpx/aiohttp)",
+		"[built-in] Declaring the HTTP DELETE method in scripts (JS/generic)",
+	}
+	enabled := func(name string) bool {
+		t.Helper()
+		var on bool
+		if err := d.QueryRow(`SELECT enabled FROM intercept_rules WHERE name=$1`, name).Scan(&on); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return on
+	}
+	for _, n := range names {
+		if enabled(n) {
+			t.Errorf("%s still enabled after Open", n)
+		}
+	}
+	// Edited by the operator, re-enabled: the seed leaves it alone.
+	t.Cleanup(func() {
+		_, _ = d.Exec(`UPDATE intercept_rules SET pattern=$1, enabled=false WHERE name=$2`, curlDeletePattern, names[0])
+	})
+	if _, err := d.Exec(`UPDATE intercept_rules SET pattern='(?i)curl -X DELETE', enabled=true WHERE name=$1`, names[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`DELETE FROM settings WHERE key='intercept_default_rules_v5'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.seedDefaultInterceptRulesV5(); err != nil {
+		t.Fatal(err)
+	}
+	if !enabled(names[0]) {
+		t.Error("an operator-edited DELETE rule was disabled")
+	}
+}

@@ -511,6 +511,9 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 			m.traffic = tr
 			m.reloadRewriteRules() // in place before the proxy accepts a connection
 			m.reloadTamperHooks()  // opt-in behind ARTEX_TAMPER_HOOKS_ENABLED=1
+			// DELETE from a sandboxed worker on something its task did not
+			// create waits for the operator (traffic/delete_gate.go).
+			tr.SetDeleteGate(m.askDelete)
 			if scfg, ok := traffic.SOCKS5ConfigFromEnv(); ok {
 				scfg.DialContext = m.interceptor.DialSOCKS5
 				scfg.ResolveUDP4 = m.interceptor.ResolveUDP4
@@ -959,6 +962,24 @@ func (m *Manager) ProxyCACert() string {
 		return ""
 	}
 	return m.traffic.CACertPath()
+}
+
+// askDelete puts a worker's DELETE on a resource its task did not create to
+// the operator as an approval. Unanswered after 15 minutes, it is denied.
+func (m *Manager) askDelete(ctx context.Context, taskID, rawURL, reason string) bool {
+	if m.interceptor == nil {
+		return false
+	}
+	input, _ := json.Marshal(map[string]string{"method": "DELETE", "url": rawURL})
+	ctx = intercept.WithTaskContext(ctx, taskID, "sandbox worker", nil)
+	return m.interceptor.HandleAsk(ctx, 0, intercept.Decision{
+		Action:         "ask",
+		RuleName:       "[built-in] DELETE on a resource the task did not create",
+		Message:        reason + ": DELETE " + rawURL,
+		TimeoutEnabled: true,
+		TimeoutSeconds: 900,
+		TimeoutAction:  "deny",
+	}, "http_delete", input)
 }
 
 // ProxyCACertPEM is the content of ProxyCACert, "" when capture is off or
