@@ -203,7 +203,7 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
 // a reusable session token never becomes part of the URL.
 // mockReport returns a canned Markdown report for the demo.
 function mockReport(_task?: string): string {
-  return `# ARTEX Penetration Test Report — Acme Corp
+  return `# BOUNTEX Penetration Test Report — Acme Corp
 
 ## Overview
 - Scope: acme.com (incl. www / admin / api / shop / vpn subdomains)

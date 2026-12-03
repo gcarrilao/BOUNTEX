@@ -173,7 +173,9 @@ export default function SharedBrowserPage() {
     const events = queue.current;
     queue.current = [];
     if (!events.length) return;
-    api.browserInput(events, scopeRef.current).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    api
+      .browserInput(events, scopeRef.current)
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   }, []);
   const send = React.useCallback(
     (ev: SharedBrowserInput) => {
@@ -268,7 +270,7 @@ export default function SharedBrowserPage() {
   // What the view shows before the first frame arrives.
   let placeholder: React.ReactNode;
   if (MOCK) {
-    placeholder = <span>{t("The live browser view needs the ARTEX backend.")}</span>;
+    placeholder = <span>{t("The live browser view needs the BOUNTEX backend.")}</span>;
   } else if (status.running) {
     placeholder = <span>{t("Waiting for the first frame…")}</span>;
   } else {
