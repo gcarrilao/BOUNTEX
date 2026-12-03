@@ -147,45 +147,6 @@ func splitLegacyEvidence(r io.Reader) (string, io.Reader, error) {
 
 // LatestProbeResponse returns the newest captured exchange for (host, path) since
 // sinceTS, with status, response length, and SHA-256 hash of the response body.
-// LatestExchangeID returns the id of the newest captured exchange for (host,
-// path) since sinceTS (unix seconds). It recovers the capture id of a replay
-// that Replay recorded but did not return an id for (used by authz_matrix to
-// bind baseline/proof evidence). Matching mirrors LatestProbeResponse: host is
-// lowercased, path is matched exactly against the stored URL's path.
-func (t *Traffic) LatestExchangeID(host, path string, sinceTS int64) (id string, ok bool, err error) {
-	if t == nil || t.db == nil {
-		return "", false, nil
-	}
-	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
-	path = strings.TrimSpace(path)
-	if host == "" || path == "" {
-		return "", false, nil
-	}
-	rows, err := t.db.Query(`SELECT id, url FROM exchanges WHERE lower(host)=? AND ts>=? ORDER BY ts DESC LIMIT 25`, host, sinceTS)
-	if err != nil {
-		return "", false, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var rid, rawURL string
-		if scanErr := rows.Scan(&rid, &rawURL); scanErr != nil {
-			continue
-		}
-		u, perr := url.Parse(rawURL)
-		if perr != nil {
-			continue
-		}
-		p := u.Path
-		if p == "" {
-			p = "/"
-		}
-		if p == path {
-			return rid, true, nil
-		}
-	}
-	return "", false, rows.Err()
-}
-
 func (t *Traffic) LatestProbeResponse(host, path string, sinceTS int64) (status int, length int64, bodyHash string, ok bool, err error) {
 	if t == nil || t.db == nil {
 		return 0, 0, "", false, nil

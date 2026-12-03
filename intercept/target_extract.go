@@ -46,6 +46,13 @@ var noTargetTools = toolSet(
 	"ask_operator",
 	// recorded traffic
 	"traffic_search", "traffic_get", "traffic_blob", "traffic_messages",
+	// identities and authz: inputs are identity handles, capture ids and markers.
+	// Every send these tools make goes through identity.TrafficSender, which
+	// scope-checks the real URL at send time (agent.gateScope), so the input
+	// itself declares no connection.
+	"identity_set", "identity_list", "identity_check", "identity_forget",
+	"identity_refresh", "browser_harvest", "browser_seed",
+	"authz_matrix", "authz_candidates",
 )
 
 func toolSet(names ...string) map[string]bool {

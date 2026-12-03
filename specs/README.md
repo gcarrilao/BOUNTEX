@@ -19,7 +19,7 @@ OpenProxy is the behavioural oracle only (no Rust dependency).
 | **P0** | [`P0-identities.md`](P0-identities.md) | first-class identities + principals (sealed, role-bearing) | — |
 | **P1** | [`P1-multi-context-browser.md`](P1-multi-context-browser.md) | one live browser context per identity, concurrent | P0 |
 | **P2** | [`P2-sessions-and-macros.md`](P2-sessions-and-macros.md) | per-identity session validity + login macros (keep-alive) | P0, P1 |
-| **P3** | [`P3-authz-matrix.md`](P3-authz-matrix.md) | cross-identity replay + authz_matrix → findings | P0 |
+| **P3** | [`P3-authz-matrix.md`](P3-authz-matrix.md) | cross-identity replay + authz_matrix measurements (worker judges) | P0 |
 | **P4** | [`P4-appmodel.md`](P4-appmodel.md) | app model + OPQL + endpoint_suggest (smart candidates) | P3 |
 
 **MVP of the north-star UX is complete at the end of P3.** P5 (OOB, scheduled

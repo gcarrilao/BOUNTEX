@@ -1,34 +1,47 @@
 # P3 — Cross-identity replay & authz matrix
 
-**Status:** DONE — detection + finding auto-write · **Depends on:** P0 · **Completes:** north-star MVP
+**Status:** DONE — measurement engine (redesigned: the tool measures, the worker judges) · **Depends on:** P0 · **Completes:** north-star MVP
 
-Auto-write shipped: `authz_matrix{report:true}` records a finding per lead with the
-baseline (owner) + proof (attacker) exchanges bound as evidence. The exchange ids
-(which `traffic.Replay` does not return) are recovered with a new
-`traffic.LatestExchangeID(host, path, sinceTS)` — captured per probe just after its
-replay (bounded retry for the async proxy sink), matching host+path by ts order.
-Findings record via the existing `FindingRecorder` (`db.RecordFindingInput` +
-`TrafficRef` roles baseline/proof), unverified (engine detects, planner/retester
-confirms); a lead whose ids can't be recovered is reported skipped, never written
-without proof. Note: auto-report bypasses report_finding's dedup, so it is opt-in
-(`report` defaults false).
+### Design: measure, don't judge
 
-Shipped: package `authz/` (pure, tested) — `Cell/Flags/Compare/Noisy` +
-`Lead/Matrix` (deterministic, injectable `probe`); agent tool **`authz_matrix`**
-(`agent/tools_authz.go`): reconstructs a captured request (stripping its own
-Cookie/Authorization), probes it as the baseline + each attacker identity via
-`identity.TrafficSender.SendAs`, runs `authz.Matrix`, returns flagged leads
-(`cross_principal_2xx` / `same_on_protected`) for the planner to confirm and
-record with the existing `report_finding`. Registered in WorkerTools + pentest.
+ARTEX's split is *the LLM decides what to try and what it means; code executes,
+measures and guards*. The first P3 cut put judgement in code (`Compare` flags,
+`Noisy` silently dropping endpoints, `report:true` auto-writing `BOLA/high`
+findings around report_finding's dedup). That was wrong: only the worker that
+designed the test knows which object is whose, which field proves access and
+what a soft denial looks like on this app. A fixed heuristic flags `/me` and
+caller-scoped lists, and misses a real IDOR whose body carries a timestamp.
 
-**Finding auto-write with baseline/proof evidence — deferred.** The findings
-evidence path (`evidence.Store.Record` / `db.RecordFindingTx` + `TrafficRef`
-roles baseline/proof) requires a **live capture exchange id**, but `traffic.Replay`
-returns no id. So auto-binding needs to recover each replay's exchange id by
-host+path+ts correlation (pattern: `traffic.LatestProbeResponse`,
-traffic/evidence.go:150) — a follow-up. For now the planner reports leads via
-`report_finding`, pulling the recorded replays with `history_search`. Flow is
-ADR-aligned: engine detects breadth, model confirms + records.
+So `authz/` is now a measuring instrument (`authz/observe.go`, pure, tested):
+`Observe(baseline, probe, expect)` reports status, size, `same_body`, a
+similarity in [0,1] (JSON leaf path=value Jaccard, else word tokens), a capped
+JSON leaf diff (only-in-baseline / only-here / changed values) and which of the
+**worker-supplied** `expect.owner_markers` / `deny_markers` appear. The markers
+are the worker's own criteria applied mechanically, so a sweep stays cheap
+without the engine inventing a rule. No verdict, no flags, nothing hidden.
+
+Tool **`authz_matrix{from_seq, baseline, as[], control?, expect?, allow_mutating?}`**
+(`agent/tools_authz.go`) rebuilds the captured request without its own
+Cookie/Authorization, sends it as each identity via `identity.TrafficSender.SendAs`
+and returns the baseline view, one observation per identity (+ control), the probe
+order and a `how_to_judge` note. It records nothing: the worker records a confirmed
+flaw with `report_finding`, `traffic_refs` = baseline/proof exchange ids, so it
+goes through dedup and the normal finding workflow; the retester confirms.
+Mutating methods (POST/PUT/PATCH/DELETE) are replayed by default (`allow_mutating`
+defaults to true; the worker passes false to refuse) and probe the baseline
+**last**, so the owner's send cannot change or delete the object before the other
+identities are measured. No other guardrail: scope stays the only hard boundary.
+
+### Exact evidence ids
+
+Every probe carries the capture id of exactly its own exchange. `traffic.Replay`
+already tagged each recorded replay with a single-use `X-ARTEX-Replay-Nonce` (stripped
+by the proxy before forwarding, so the target never sees it); the proxy's
+`sink.Response` now records the bypass flow via `recordFlow` and publishes the new
+exchange id under that nonce (`publishReplayID`), and `Replay` returns it in
+`ReplayResult.ExchangeID` (→ `identity.Response.ExchangeID`). This replaced
+`LatestExchangeID(host, path, sinceTS)`, which guessed by host+path+second and could
+bind the owner's exchange as the attacker's proof when probes shared a second.
 
 ## Goal
 

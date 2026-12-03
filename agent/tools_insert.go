@@ -740,7 +740,7 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		// captured login request and harvesting the fresh cookies.
 		t.identityRefresh(),
 		// Role-aware access-control (P3): replay a request as several identities and
-		// flag BOLA/BFLA leads to confirm and report_finding.
+		// measure each response against the owner's; the worker judges and records.
 		t.authzMatrix(),
 		// Candidate mining (P4): rank captured endpoints worth an authz sweep, each
 		// with a sample_seq to feed authz_matrix.

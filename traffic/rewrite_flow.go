@@ -458,7 +458,7 @@ func (s *sink) Request(f *mproxy.Flow) {
 	// Strip the internal replay bypass header unconditionally before forwarding
 	// or running rules; honour it only when its value matches a registered nonce.
 	if nonce, present := takeReplayNonce(f.Request.Header); present && consumeReplayNonce(nonce) {
-		s.bypass.Store(keyOf(f), struct{}{})
+		s.bypass.Store(keyOf(f), nonce)
 		return
 	}
 	set := s.t.rewriteRules.Load()
@@ -504,8 +504,11 @@ func (s *sink) Response(f *mproxy.Flow) {
 	if f.Request == nil || f.Response == nil {
 		return
 	}
-	if _, bypassed := s.bypass.LoadAndDelete(keyOf(f)); bypassed {
-		s.t.record(f)
+	if v, bypassed := s.bypass.LoadAndDelete(keyOf(f)); bypassed {
+		id := s.t.recordFlow(f)
+		if nonce, ok := v.(string); ok {
+			publishReplayID(nonce, id)
+		}
 		return
 	}
 	snap := s.t.snaps.take(keyOf(f))

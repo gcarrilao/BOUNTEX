@@ -79,6 +79,54 @@ func consumeReplayNonce(nonce string) bool {
 	return ok
 }
 
+// replayIDs carries the capture id of a replayed exchange back to the Replay
+// call that sent it. The proxy publishes the id under the request's nonce when
+// it records the bypass flow (sink.Response), so Replay can return the exact
+// exchange it produced instead of a caller guessing it by host/path/time.
+var replayIDs struct {
+	mu sync.Mutex
+	ch map[string]chan string
+}
+
+func watchReplayID(nonce string) <-chan string {
+	c := make(chan string, 1)
+	replayIDs.mu.Lock()
+	if replayIDs.ch == nil {
+		replayIDs.ch = map[string]chan string{}
+	}
+	replayIDs.ch[nonce] = c
+	replayIDs.mu.Unlock()
+	return c
+}
+
+func unwatchReplayID(nonce string) {
+	replayIDs.mu.Lock()
+	delete(replayIDs.ch, nonce)
+	replayIDs.mu.Unlock()
+}
+
+// publishReplayID hands the recorded exchange id to a waiting Replay, if any.
+func publishReplayID(nonce, id string) {
+	if nonce == "" || id == "" {
+		return
+	}
+	replayIDs.mu.Lock()
+	c := replayIDs.ch[nonce]
+	delete(replayIDs.ch, nonce)
+	replayIDs.mu.Unlock()
+	if c != nil {
+		select {
+		case c <- id:
+		default:
+		}
+	}
+}
+
+// replayIDWait bounds how long Replay waits for the proxy to publish the id.
+// The proxy records the exchange in its Response hook, before the response
+// reaches the client, so the id is normally already there.
+const replayIDWait = 2 * time.Second
+
 func replayNonceCount() int {
 	replayNonces.mu.Lock()
 	n := len(replayNonces.live)
@@ -119,6 +167,9 @@ type ReplayResult struct {
 	// Recorded reports whether the proxy records this exchange: false for an
 	// https host the proxy tunnels without interception (passthrough).
 	Recorded bool
+	// ExchangeID is the capture id of the exchange this replay produced, when the
+	// proxy recorded it (ApplyRules false, recorded host). Empty otherwise.
+	ExchangeID string
 }
 
 // replayDropped are the headers the client must not send as given: hop-by-hop
@@ -275,12 +326,15 @@ func (t *Traffic) Replay(ctx context.Context, req ReplayRequest) (ReplayResult, 
 		httpReq.Host = host
 	}
 
+	var idCh <-chan string
 	if !req.ApplyRules && t.replayRecorded(target.Scheme, target.Host) {
 		nonce, err := registerReplayNonce()
 		if err != nil {
 			return ReplayResult{}, err
 		}
 		defer deleteReplayNonce(nonce)
+		idCh = watchReplayID(nonce)
+		defer unwatchReplayID(nonce)
 		httpReq.Header.Set(replayNonceHeader, nonce)
 	}
 
@@ -313,6 +367,13 @@ func (t *Traffic) Replay(ctx context.Context, req ReplayRequest) (ReplayResult, 
 	}
 	res.DurationMS = time.Since(start).Milliseconds()
 	res.Raw = fmt.Sprintf("%s %s\n%s\n%s", resp.Proto, resp.Status, headerLines(resp.Header), data)
+	if idCh != nil {
+		select {
+		case res.ExchangeID = <-idCh:
+		case <-time.After(replayIDWait):
+		case <-ctx.Done():
+		}
+	}
 	return res, nil
 }
 

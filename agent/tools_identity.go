@@ -21,9 +21,6 @@ import (
 type identityTraffic interface {
 	Replay(ctx context.Context, req traffic.ReplayRequest) (traffic.ReplayResult, error)
 	ReadEvidence(ctx context.Context, ids []string, consume func(traffic.EvidenceExchange) error) error
-	// LatestExchangeID recovers the capture id of a just-replayed request (Replay
-	// records it but returns no id), so authz_matrix can bind baseline/proof evidence.
-	LatestExchangeID(host, path string, sinceTS int64) (string, bool, error)
 	// Search lists captured exchanges (newest first; empty host = all hosts), used
 	// by authz_candidates to mine authz-worthy endpoints from traffic.
 	Search(host string, page, size int) ([]traffic.ExchangeMeta, error)

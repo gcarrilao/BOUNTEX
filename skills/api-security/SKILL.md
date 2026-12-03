@@ -53,7 +53,16 @@ BOLA, object level:
 - [ ] enumerate numeric ids: `/user/1` to `/user/2`.
 - [ ] enumerate UUIDs harvested from other responses.
 - [ ] substitute usernames or emails in paths and bodies.
-- [ ] two-session replay: user A's session requesting user B's objects (Burp Autorize or a manual response diff).
+- [ ] two-session replay: user A's session requesting user B's objects. Use the native identity tools (below); fall back to Burp Autorize or a manual response diff only without them.
+
+Native two-session replay, when identities are available:
+
+1. Register each test account as an identity (`identity_set`, or `from_seq` on a captured logged-in request) and confirm it is live and is who you think it is (`identity_check`).
+2. Pick the request: one you captured as the owner, or a `sample_seq` from `authz_candidates`.
+3. Before replaying, decide what success would look like: which values in the owner's response belong to the owner's object (its id, email, a canary you planted), and what a denial looks like on this app. Pass them as `expect.owner_markers` / `expect.deny_markers`.
+4. `authz_matrix{from_seq, baseline: owner, as: [attacker, ...], control: anon, expect}`. It returns measurements only: status, similarity, a JSON diff and the markers found per identity, plus the exact `exchange_id` of every probe. It never decides.
+5. Judge each probe yourself. Owner markers or the owner's fields in another identity's response = reached. The caller's own data (`/me`, a caller-scoped list), a soft denial or an empty list = not a finding. A control that also sees it = public (a finding only if it should not be).
+6. Record a confirmed flaw with `report_finding`, `traffic_refs` = the baseline `exchange_id` (role `baseline`) and the probe's `exchange_id` (role `proof`). POST/PUT/PATCH/DELETE are replayed by default (the baseline is probed last so the owner's send does not change the object first); pass `allow_mutating:false` when a state change is not acceptable.
 
 BFLA, function level:
 

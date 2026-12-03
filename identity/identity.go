@@ -30,8 +30,15 @@ type Request struct {
 // Response is the minimal captured-response shape the identity layer needs.
 type Response struct {
 	Status int
-	Body   string
-	Seq    int64 // captured exchange id; 0 when the send was not captured
+	// Headers are the response headers (name -> first value), for callers that
+	// need content-type or redirect location.
+	Headers map[string]string
+	Body    string
+	// Truncated reports that the body exceeded the replay limit and was cut.
+	Truncated bool
+	// ExchangeID is the capture id of exactly this send (returned by the proxy,
+	// not guessed); "" when the send was not recorded.
+	ExchangeID string
 }
 
 // Sender issues a request AS an identity: it injects only that identity's sealed

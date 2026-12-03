@@ -33,8 +33,10 @@ func headerMap(hs []traffic.ReplayHeader) map[string]string {
 
 func TestSendAsInjectsParts(t *testing.T) {
 	rep := &captureReplayer{resp: traffic.ReplayResult{
-		Status: 200,
-		Raw:    "HTTP/1.1 200 OK\nContent-Type: application/json\n\n{\"id\":1}",
+		Status:     200,
+		Raw:        "HTTP/1.1 200 OK\nContent-Type: application/json\n\n{\"id\":1}",
+		Headers:    []traffic.ReplayHeader{{Name: "Content-Type", Value: "application/json"}},
+		ExchangeID: "1764800000-0007",
 	}}
 	s := &TrafficSender{Replayer: rep}
 	ident := db.Identity{Parts: db.IdentityParts{
@@ -49,6 +51,9 @@ func TestSendAsInjectsParts(t *testing.T) {
 	}
 	if resp.Status != 200 || resp.Body != `{"id":1}` {
 		t.Fatalf("resp = %+v", resp)
+	}
+	if resp.ExchangeID != "1764800000-0007" || resp.Headers["Content-Type"] != "application/json" {
+		t.Fatalf("exchange id / headers not carried: %+v", resp)
 	}
 	h := headerMap(rep.got.Headers)
 	if h["Cookie"] != "sid=abc" {

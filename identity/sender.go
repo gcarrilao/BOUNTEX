@@ -70,7 +70,16 @@ func (s *TrafficSender) SendAs(ctx context.Context, ident db.Identity, req Reque
 	if err != nil {
 		return Response{}, err
 	}
-	return Response{Status: res.Status, Body: replayBody(res.Raw)}, nil
+	out := Response{Status: res.Status, Body: replayBody(res.Raw), Truncated: res.Truncated, ExchangeID: res.ExchangeID}
+	if len(res.Headers) > 0 {
+		out.Headers = make(map[string]string, len(res.Headers))
+		for _, h := range res.Headers {
+			if _, seen := out.Headers[h.Name]; !seen {
+				out.Headers[h.Name] = h.Value
+			}
+		}
+	}
+	return out, nil
 }
 
 // partHeaders renders an identity's sealed parts as request headers: Cookie,

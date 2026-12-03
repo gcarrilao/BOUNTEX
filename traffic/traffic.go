@@ -682,6 +682,16 @@ func (t *Traffic) record(f *mproxy.Flow) {
 	t.recordViews(flowRequestView(f.Request), flowResponseView(f.Response), nil)
 }
 
+// recordFlow is record that also returns the new exchange id ("" when the
+// write failed), so a replay can learn exactly which exchange it produced.
+func (t *Traffic) recordFlow(f *mproxy.Flow) string {
+	job, id := t.writeViews(flowRequestView(f.Request), flowResponseView(f.Response), nil)
+	if job != nil {
+		t.ftsq.add(*job)
+	}
+	return id
+}
+
 // requestView is the request an exchange records: what the client sent, which
 // is not the flow's request once a rule rewrote it.
 type requestView struct {
@@ -726,12 +736,12 @@ const unavailableMarker = "[original request unavailable]\n"
 // the background indexer (fts_queue.go). A failure rolls everything back, so
 // there is never a rewritten exchange without its trace.
 func (t *Traffic) recordViews(rq requestView, rs responseView, lines []rewrite.TraceLine) {
-	if job := t.writeViews(rq, rs, lines); job != nil {
+	if job, _ := t.writeViews(rq, rs, lines); job != nil {
 		t.ftsq.add(*job)
 	}
 }
 
-func (t *Traffic) writeViews(rq requestView, rs responseView, lines []rewrite.TraceLine) *ftsJob {
+func (t *Traffic) writeViews(rq requestView, rs responseView, lines []rewrite.TraceLine) (*ftsJob, string) {
 	// Decoding a compressed body is CPU work on up to maxIndexBody bytes each;
 	// it runs before the write lock so concurrent records do not wait on it.
 	reqIdx, reqDecoded := indexBody(rq.header, rq.body)
@@ -780,7 +790,7 @@ func (t *Traffic) writeViews(rq requestView, rs responseView, lines []rewrite.Tr
 	tx, err := t.db.Begin()
 	if err != nil {
 		fail("beginning transaction", err)
-		return nil
+		return nil, ""
 	}
 	defer tx.Rollback() //nolint:errcheck // no-op once committed
 
@@ -788,7 +798,7 @@ func (t *Traffic) writeViews(rq requestView, rs responseView, lines []rewrite.Tr
 	// exchange it replaces must not stay attached to this one.
 	if _, err := tx.Exec(`DELETE FROM exchange_rewrites WHERE exchange_id=?`, id); err != nil {
 		fail("clearing rewrite trace", err)
-		return nil
+		return nil, ""
 	}
 	// path stays empty for db-resident exchanges; a non-empty path marks a legacy
 	// row whose bodies still live in the old on-disk tree (see Get).
@@ -798,19 +808,19 @@ VALUES(?,?,?,?,?,?,?,?,?,?,'')`,
 		len(rq.body), len(rs.body))
 	if err != nil {
 		fail("writing index", err)
-		return nil
+		return nil, ""
 	}
 	rowid, err := res.LastInsertId()
 	if err != nil {
 		fail("fetching rowid", err)
-		return nil
+		return nil, ""
 	}
 
 	if _, err := tx.Exec(`INSERT OR REPLACE INTO exchange_bodies(id,req_head,req_body,req_blob,resp_head,resp_body,resp_blob)
 VALUES(?,?,?,?,?,?,?)`,
 		id, reqHead, reqB.inline, nullIfEmpty(reqB.hash), respHead, respB.inline, nullIfEmpty(respB.hash)); err != nil {
 		fail("writing body", err)
-		return nil
+		return nil, ""
 	}
 
 	for _, h := range []string{reqB.hash, respB.hash} {
@@ -819,7 +829,7 @@ VALUES(?,?,?,?,?,?,?)`,
 		}
 		if _, err := tx.Exec(`INSERT OR IGNORE INTO blob_refs(hash,exchange_id) VALUES(?,?)`, h, id); err != nil {
 			fail("registering blob reference", err)
-			return nil
+			return nil, ""
 		}
 	}
 
@@ -827,7 +837,7 @@ VALUES(?,?,?,?,?,?,?)`,
 		var re *recordError
 		errors.As(err, &re)
 		fail(re.step, re.err)
-		return nil
+		return nil, ""
 	}
 
 	var job *ftsJob
@@ -839,20 +849,20 @@ VALUES(?,?,?,?,?,?,?)`,
 		if t.ftsq != nil {
 			if _, err := tx.Exec(`INSERT OR REPLACE INTO ex_fts_pending(rowid,id,content) VALUES(?,?,?)`, rowid, id, idx); err != nil {
 				fail("queueing full-text index", err)
-				return nil
+				return nil, ""
 			}
 			job = &ftsJob{rowid: rowid, id: id}
 		} else if _, err := tx.Exec(`INSERT INTO ex_fts(rowid,content) VALUES(?,?)`, rowid, idx); err != nil {
 			fail("writing full-text index", err)
-			return nil
+			return nil, ""
 		}
 	}
 
 	if err := tx.Commit(); err != nil {
 		fail("committing", err)
-		return nil
+		return nil, ""
 	}
-	return job
+	return job, id
 }
 
 // appliedRules reports whether a trace rewrote its exchange, with the ids of
