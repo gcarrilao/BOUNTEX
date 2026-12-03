@@ -3,7 +3,9 @@ package sandbox
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Autumn-27/artex/chain"
 )
 
 // DockerConfig configures the DockerBackend for artex-runner.
@@ -32,6 +36,13 @@ type DockerConfig struct {
 	HostAuditRoot     string // host path used in Docker bind mounts for AuditRoot
 	TaskNetPrefix     string // default artex-task-
 	EgressNet         string // default egress-net
+	// MITMAddr is the recording proxy (host:port) a task's egress proxy sends
+	// worker HTTP(S) through when the exec request carries the proxy's CA
+	// (ExecRequest.MITMCA); empty disables the chain.
+	MITMAddr string
+	// ChainSecret derives the per-task chain tokens (chain.TaskToken /
+	// ReturnToken); the runner token, shared with artex.
+	ChainSecret string
 }
 
 type taskContainers struct {
@@ -40,6 +51,7 @@ type taskContainers struct {
 	proxyID   string
 	netName   string
 	scopeHash string
+	caHash    string // MITM CA the worker was created to trust ("" = none)
 }
 
 // DockerBackend implements Backend using Docker Engine's Unix socket REST API.
@@ -406,7 +418,7 @@ func scopeFingerprint(domains, cidrs []string) string {
 	return strings.Join(d, ",") + "|" + strings.Join(c, ",")
 }
 
-func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDomains, scopeCIDRs []string) (*taskContainers, error) {
+func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDomains, scopeCIDRs []string, mitmCA string) (*taskContainers, error) {
 	setup := b.taskSetupLock(taskID)
 	setup.Lock()
 	defer setup.Unlock()
@@ -418,7 +430,21 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 	netName := b.cfg.TaskNetPrefix + taskID
 	proxyName := "artex-egress-" + taskID
 	workerName := "artex-worker-" + taskID
+	chainOn := b.chainEnabled(mitmCA)
+	ch := ""
+	if chainOn {
+		ch = caFingerprint(mitmCA)
+	}
+	// The proxy's env carries the chain settings, so a chain change recreates it
+	// like a scope change does.
 	sh := scopeFingerprint(scopeDomains, scopeCIDRs)
+	if ch != "" {
+		sh += "|chain=" + ch
+	}
+	if tc != nil && tc.caHash != ch && tc.workerID != "" {
+		b.removeContainer(ctx, tc.workerID)
+		tc.workerID = ""
+	}
 
 	if tc != nil && tc.scopeHash == sh {
 		proxyOK := tc.proxyID != "" && b.startContainer(ctx, tc.proxyID) == nil
@@ -489,6 +515,14 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 				"Binds":          []string{b.hostAuditDir(ctx, taskID) + ":/audit:rw"},
 			},
 		}
+		if chainOn {
+			env := proxySpec["Env"].([]string)
+			proxySpec["Env"] = append(env,
+				"ARTEX_MITM_ADDR="+b.cfg.MITMAddr,
+				"ARTEX_MITM_TOKEN="+chain.TaskToken(b.cfg.ChainSecret, taskID),
+				"ARTEX_MITM_RETURN_TOKEN="+chain.ReturnToken(b.cfg.ChainSecret, taskID),
+			)
+		}
 		pid, err := b.createContainer(ctx, proxyName, proxySpec)
 		if err != nil {
 			return nil, err
@@ -552,6 +586,20 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 				"NetworkMode": netName,
 			},
 		}
+		if chainOn {
+			if err := b.writeCABundle(taskID, mitmCA); err != nil {
+				log.Printf("[runner] task %s: write MITM CA bundle: %v", taskID, err)
+			} else {
+				env := workerSpec["Env"].([]string)
+				workerSpec["Env"] = append(env,
+					"SSL_CERT_FILE="+workerCABundle,
+					"CURL_CA_BUNDLE="+workerCABundle,
+					"REQUESTS_CA_BUNDLE="+workerCABundle,
+					"GIT_SSL_CAINFO="+workerCABundle,
+					"NODE_EXTRA_CA_CERTS="+workerMITMCA,
+				)
+			}
+		}
 		wid, err := b.createContainer(ctx, workerName, workerSpec)
 		if err != nil {
 			return nil, err
@@ -561,6 +609,7 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 			return nil, err
 		}
 		tc.workerID = wid
+		tc.caHash = ch
 	}
 
 	b.mu.Lock()
@@ -573,7 +622,7 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 // (zero shell interpolation, isolated process group, SIGTERM -> 5s -> SIGKILL on timeout).
 func (b *DockerBackend) Exec(ctx context.Context, taskID string, req ExecRequest) (ExecResponse, error) {
 	start := time.Now()
-	tc, err := b.ensureTask(ctx, taskID, req.ScopeDomains, req.ScopeCIDRs)
+	tc, err := b.ensureTask(ctx, taskID, req.ScopeDomains, req.ScopeCIDRs, req.MITMCA)
 	if err != nil {
 		return ExecResponse{}, err
 	}
@@ -805,4 +854,52 @@ func demuxDockerStream(r io.Reader, maxBytes int) (stdout, stderr string, trunca
 		}
 	}
 	return outBuf.String(), errBuf.String(), truncated, nil
+}
+
+// Paths inside the worker of the CA files written by writeCABundle.
+const (
+	workerCADir    = "/workspace/.bountex"
+	workerCABundle = workerCADir + "/ca-bundle.pem"
+	workerMITMCA   = workerCADir + "/mitm-ca.pem"
+)
+
+// systemCABundles are the runner's own trust stores; the worker's bundle is
+// one of them plus the MITM CA, so non-intercepted TLS (SOCKS) still verifies.
+var systemCABundles = []string{"/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/cert.pem"}
+
+// chainEnabled reports whether this exec should run through the recording
+// proxy: the runner knows where it is and artex sent its CA.
+func (b *DockerBackend) chainEnabled(mitmCA string) bool {
+	return b.cfg.MITMAddr != "" && b.cfg.ChainSecret != "" && strings.Contains(mitmCA, "BEGIN CERTIFICATE")
+}
+
+func caFingerprint(pem string) string {
+	sum := sha256.Sum256([]byte(pem))
+	return hex.EncodeToString(sum[:8])
+}
+
+// writeCABundle writes the MITM CA and a system+MITM bundle into the task's
+// workspace (/workspace/.bountex in the worker).
+func (b *DockerBackend) writeCABundle(taskID, mitmCA string) error {
+	dir := filepath.Join(b.localTaskDir(taskID), ".bountex")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	var bundle []byte
+	for _, p := range systemCABundles {
+		if data, err := os.ReadFile(p); err == nil && len(data) > 0 {
+			bundle = append(data, '\n')
+			break
+		}
+	}
+	bundle = append(bundle, []byte(mitmCA)...)
+	for name, data := range map[string][]byte{"ca-bundle.pem": bundle, "mitm-ca.pem": []byte(mitmCA)} {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, data, 0o644); err != nil {
+			return err
+		}
+		_ = os.Chown(p, WorkerUID, WorkerGID)
+	}
+	_ = os.Chown(dir, WorkerUID, WorkerGID)
+	return nil
 }

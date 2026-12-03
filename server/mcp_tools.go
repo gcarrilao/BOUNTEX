@@ -494,12 +494,15 @@ func (s *Server) mcpTools() []mcpTool {
 		},
 		{
 			Name:        "traffic_search",
-			Description: "Search captured HTTP traffic (all tasks). Filters: host, path (template substring), method, status (404 or 4xx), q (text), body (full-text in bodies).",
-			Schema: mcpObj(map[string]any{"host": sProp("string", "host substring"), "path": sProp("string", "path substring"),
+			Description: "Search captured HTTP traffic. Filters: task_id (exchanges sent by that task's sandboxed workers), host, path (template substring), method, status (404 or 4xx), q (text), body (full-text in bodies).",
+			Schema: mcpObj(map[string]any{"task_id": sProp("string", "only this task's worker traffic"), "host": sProp("string", "host substring"), "path": sProp("string", "path substring"),
 				"method": sProp("string", "HTTP method"), "status": sProp("string", "e.g. 200 or 4xx"), "q": sProp("string", "text"),
 				"body": sProp("string", "full-text in bodies"), "page": sProp("integer", "0-based page"), "size": sProp("integer", "page size (default 50)")}),
 			Call: func(ctx context.Context, api mcpAPI, args map[string]any) (any, error) {
 				q := passQuery(args, "host", "path", "method", "status", "q", "body", "page", "size")
+				if tid := argStr(args, "task_id"); tid != "" {
+					q.Set("task", tid)
+				}
 				if q.Get("size") == "" {
 					q.Set("size", "50")
 				}

@@ -272,6 +272,18 @@ func run() int {
 		} else {
 			slog.Info("[sandbox] ARTEX_SANDBOX=required: connected to artex-runner", "runner_url", sandboxCfg.RunnerURL, "workers", h.Workers, "version", h.Version)
 		}
+		// Sandboxed workers reach the recording proxy through their task's
+		// egress proxy, authenticated per task; the proxy records the exchange
+		// under that task and sends it back through the same egress proxy.
+		if tr := mgr.Traffic(); tr != nil {
+			alias := os.Getenv("ARTEX_MITM_ALIAS")
+			if alias == "" {
+				alias = "bountex-mitm"
+			}
+			tr.SetSandboxChain(sandboxCfg.RunnerToken, alias, func(taskID string) string {
+				return "artex-egress-" + taskID + ":" + strconv.Itoa(sandbox.DefaultProxyPort)
+			})
+		}
 	} else {
 		server.LogSandboxOffBanner()
 	}

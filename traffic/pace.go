@@ -31,6 +31,10 @@ func (s *sink) Requestheaders(f *mproxy.Flow) {
 	if f.Request == nil || f.ConnContext == nil || f.ConnContext.ClientConn == nil {
 		return
 	}
+	s.chainGate(f)
+	if f.Response != nil {
+		return
+	}
 	id := f.ConnContext.ClientConn.Id
 	if egress.IsPaceMarker(f.Request.Header.Get("Proxy-Authorization")) {
 		s.paced.Store(id, struct{}{})
@@ -76,6 +80,7 @@ func (s *sink) ClientDisconnected(c *mproxy.ClientConn) {
 		s.paced.Delete(c.Id)
 	}
 	if s.t != nil {
+		s.t.chainForget(c)
 		s.t.snaps.requestSweep()
 	}
 }

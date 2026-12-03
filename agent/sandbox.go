@@ -27,6 +27,9 @@ type SandboxExecutor struct {
 	Mode          string
 	Runner        SandboxRunner
 	OnUnavailable func(taskID string, err error)
+	// MITMCA returns the recording proxy's CA certificate (PEM) the worker must
+	// trust; nil or "" = none (no proxy chain).
+	MITMCA func() string
 }
 
 var activeSandboxExecutor atomic.Pointer[SandboxExecutor]
@@ -109,6 +112,9 @@ func ExecInSandbox(ctx context.Context, argv []string, workingDir string, timeou
 		Env:          sandbox.FilterPanelEnv(env),
 		ScopeDomains: info.ScopeDomains,
 		ScopeCIDRs:   info.ScopeCIDRs,
+	}
+	if ex.MITMCA != nil {
+		req.MITMCA = ex.MITMCA()
 	}
 	resp, err := ex.Runner.Exec(ctx, info.TaskID, req)
 	if err != nil && sandbox.IsUnavailable(err) && ex.OnUnavailable != nil {

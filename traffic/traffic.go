@@ -276,6 +276,9 @@ type Traffic struct {
 	// transparent-passthrough paths honor it (go-mitmproxy's getUpstreamConn),
 	// so no host escapes it. Hot-swappable at runtime via SetUpstreamProxy.
 	upstream atomic.Pointer[url.URL]
+	// chain attributes sandboxed workers' connections to their task and sends
+	// them back through the task's egress proxy (chain.go). Nil = off.
+	chain atomic.Pointer[chainState]
 	// rewriteRules is the compiled snapshot of the rewrite rules, replaced as a
 	// whole by SetRewriteRules and applied by the sink (rewrite_flow.go).
 	rewriteRules atomic.Pointer[rewrite.Set]
@@ -361,7 +364,7 @@ func Open(dir, addr string) (*Traffic, error) {
 	// a direct dial. When a global egress proxy IS configured (SetUpstreamProxy),
 	// every captured request — intercepted AND transparently tunneled — is
 	// forwarded through it instead, so no host leaks the real source IP.
-	p.SetUpstreamProxy(func(*http.Request) (*url.URL, error) { return t.upstream.Load(), nil })
+	p.SetUpstreamProxy(t.upstreamFor)
 	// Fail-open: MITM every host by default, EXCEPT ones a prior request proved we
 	// can't intercept without breaking (see maybePassthrough). Those are tunneled
 	// transparently so the request still reaches the target instead of being killed.
@@ -429,6 +432,9 @@ func (t *Traffic) initIndex() error {
 	if err := ensureExchangeRewritesHookColumns(ctx, conn); err != nil {
 		return err
 	}
+	if err := ensureExchangeTaskColumn(ctx, conn); err != nil {
+		return err
+	}
 	if _, err := conn.ExecContext(ctx, ftsSchema); err != nil {
 		slog.Warn("[traffic] full-text index unavailable; body search will be disabled", "err", err)
 		return nil
@@ -492,6 +498,22 @@ func ensureExchangeRewritesHookColumns(ctx context.Context, conn *sql.Conn) erro
 		}
 	}
 	return nil
+}
+
+// ensureExchangeTaskColumn adds exchanges.task_id: the BOUNTEX task whose
+// sandboxed worker sent the exchange (” = not attributed).
+func ensureExchangeTaskColumn(ctx context.Context, conn *sql.Conn) error {
+	var n int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('exchanges') WHERE name='task_id'`).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		if _, err := conn.ExecContext(ctx, `ALTER TABLE exchanges ADD COLUMN task_id TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+	_, err := conn.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_ex_task ON exchanges(task_id, ts) WHERE task_id <> ''`)
+	return err
 }
 
 // hostOnly strips an optional :port, so passthrough keys match whether the host
@@ -679,13 +701,17 @@ func proxyCausedErr(err error) bool {
 // full-text index. Nothing is written to a per-request directory — only bodies
 // above maxInlineBody spill to the content-addressed blob store.
 func (t *Traffic) record(f *mproxy.Flow) {
-	t.recordViews(flowRequestView(f.Request), flowResponseView(f.Response), nil)
+	rq := flowRequestView(f.Request)
+	rq.task = t.flowTask(f)
+	t.recordViews(rq, flowResponseView(f.Response), nil)
 }
 
 // recordFlow is record that also returns the new exchange id ("" when the
 // write failed), so a replay can learn exactly which exchange it produced.
 func (t *Traffic) recordFlow(f *mproxy.Flow) string {
-	job, id := t.writeViews(flowRequestView(f.Request), flowResponseView(f.Response), nil)
+	rq := flowRequestView(f.Request)
+	rq.task = t.flowTask(f)
+	job, id := t.writeViews(rq, flowResponseView(f.Response), nil)
 	if job != nil {
 		t.ftsq.add(*job)
 	}
@@ -705,6 +731,8 @@ type requestView struct {
 	// unavailable marks a request rewritten by a rule whose original was not
 	// kept: only its method, URL and Host are known.
 	unavailable bool
+	// task is the BOUNTEX task the client connection was attributed to (chain.go).
+	task string
 }
 
 // responseView is the response an exchange records: what the target answered.
@@ -802,10 +830,10 @@ func (t *Traffic) writeViews(rq requestView, rs responseView, lines []rewrite.Tr
 	}
 	// path stays empty for db-resident exchanges; a non-empty path marks a legacy
 	// row whose bodies still live in the old on-disk tree (see Get).
-	res, err := tx.Exec(`INSERT OR REPLACE INTO exchanges(id,ts,host,method,url_template,url,status,content_type,req_len,resp_len,path)
-VALUES(?,?,?,?,?,?,?,?,?,?,'')`,
+	res, err := tx.Exec(`INSERT OR REPLACE INTO exchanges(id,ts,host,method,url_template,url,status,content_type,req_len,resp_len,path,task_id)
+VALUES(?,?,?,?,?,?,?,?,?,?,'',?)`,
 		id, now.Unix(), host, method, tmpl, url, rs.status, ct,
-		len(rq.body), len(rs.body))
+		len(rq.body), len(rs.body), rq.task)
 	if err != nil {
 		fail("writing index", err)
 		return nil, ""
@@ -1413,6 +1441,7 @@ type PageQuery struct {
 	RespMax   int64    // maximum resp_len, or -1 when unset
 	Sort      string   // ts | status | resp_len (default ts)
 	Order     string   // asc | desc (default desc)
+	TaskID    string   // exact BOUNTEX task the exchange was attributed to (sandbox chain)
 }
 
 // rewriteFilterSQL turns a rewritten filter token into a SQL condition over
@@ -1465,6 +1494,9 @@ func (t *Traffic) pageWhere(f PageQuery) (where string, args []any) {
 	}
 	if h := strings.TrimSpace(f.Host); h != "" {
 		add("host LIKE ?", "%"+h+"%")
+	}
+	if tid := strings.TrimSpace(f.TaskID); tid != "" {
+		add("task_id = ?", tid)
 	}
 	if f.MatchNone {
 		add("1=0")

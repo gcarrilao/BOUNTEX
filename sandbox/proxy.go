@@ -20,6 +20,7 @@ import (
 // backed by the same EgressPolicy (allowlist + DNS pinning + JSONL audit log).
 type EgressProxy struct {
 	Policy     *EgressPolicy
+	Chain      *ChainConfig // recording chain (proxy_chain.go); nil = off
 	httpServer *http.Server
 	httpLn     net.Listener
 	socksLn    net.Listener
@@ -37,6 +38,15 @@ func NewEgressProxy(policy *EgressPolicy) *EgressProxy {
 
 // ServeHTTP handles both HTTP CONNECT tunnels and plain HTTP proxy requests.
 func (p *EgressProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if p.Chain.enabled() && !p.Chain.isReturnHop(r) {
+		// A worker request: scope check, then through the recording proxy.
+		if r.Method == http.MethodConnect {
+			p.handleConnectViaMITM(w, r)
+			return
+		}
+		p.handlePlainViaMITM(w, r)
+		return
+	}
 	if r.Method == http.MethodConnect {
 		p.handleConnect(w, r)
 		return

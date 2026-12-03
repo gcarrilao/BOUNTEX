@@ -41,6 +41,15 @@ func main() {
 		log.Fatalf("[egress-proxy] invalid scope policy: %v", err)
 	}
 	proxy := sandbox.NewEgressProxy(policy)
+	if mitm := strings.TrimSpace(os.Getenv("ARTEX_MITM_ADDR")); mitm != "" {
+		proxy.Chain = &sandbox.ChainConfig{
+			MITMAddr:    mitm,
+			TaskID:      taskID,
+			TaskToken:   strings.TrimSpace(os.Getenv("ARTEX_MITM_TOKEN")),
+			ReturnToken: strings.TrimSpace(os.Getenv("ARTEX_MITM_RETURN_TOKEN")),
+		}
+		log.Printf("[egress-proxy] task=%s recording chain via %s", taskID, mitm)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

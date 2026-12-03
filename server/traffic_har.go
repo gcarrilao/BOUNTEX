@@ -24,6 +24,7 @@ func parseTrafficPageQuery(q url.Values) traffic.PageQuery {
 		RespMax:   int64(atoiDefault(q.Get("resp_max"), -1)),
 		Sort:      q.Get("sort"),
 		Order:     q.Get("order"),
+		TaskID:    q.Get("task"),
 	}
 }
 

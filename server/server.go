@@ -234,6 +234,10 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		agent.SetSandboxExecutor(&agent.SandboxExecutor{
 			Mode:   s.sandboxMode,
 			Runner: s.sandboxClient,
+			// The recording proxy's CA: workers trust it and the runner chains
+			// their HTTP through it (sandbox/proxy_chain.go). Empty while
+			// capture is off, which turns the chain off.
+			MITMCA: s.m.ProxyCACertPEM,
 			OnUnavailable: func(taskID string, err error) {
 				log.Printf("[sandbox] runner unavailable for task %s (%v): pausing task (no local fallback)", taskID, err)
 				// Persist the pause like the operator's Pause does, so the task

@@ -68,6 +68,10 @@ type ExecRequest struct {
 	Env          map[string]string `json:"env,omitempty"`
 	ScopeDomains []string          `json:"scope_domains,omitempty"`
 	ScopeCIDRs   []string          `json:"scope_cidrs,omitempty"`
+	// MITMCA is the recording proxy's CA certificate (PEM). When set, the
+	// worker trusts it (CA bundle env vars) so HTTPS through the proxy chain
+	// is recorded instead of failing verification.
+	MITMCA string `json:"mitm_ca,omitempty"`
 }
 
 // ExecResponse is the response body for POST /v1/tasks/{id}/exec.

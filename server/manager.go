@@ -961,6 +961,20 @@ func (m *Manager) ProxyCACert() string {
 	return m.traffic.CACertPath()
 }
 
+// ProxyCACertPEM is the content of ProxyCACert, "" when capture is off or
+// the file cannot be read.
+func (m *Manager) ProxyCACertPEM() string {
+	p := m.ProxyCACert()
+	if p == "" {
+		return ""
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
 // GlobalProxy returns the configured global egress proxy URL (empty = direct).
 func (m *Manager) GlobalProxy() string {
 	m.mu.RLock()

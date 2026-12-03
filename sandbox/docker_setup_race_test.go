@@ -75,7 +75,7 @@ func TestEnsureTaskConcurrentScopeChangeNoNameConflict(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			_, errs[i] = b.ensureTask(context.Background(), "trace", []string{"crapi.lab"}, nil)
+			_, errs[i] = b.ensureTask(context.Background(), "trace", []string{"crapi.lab"}, nil, "")
 		}(i)
 	}
 	wg.Wait()

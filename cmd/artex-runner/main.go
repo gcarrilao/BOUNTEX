@@ -47,6 +47,8 @@ func main() {
 		HostAuditRoot:     hostAuditRoot,
 		TaskNetPrefix:     envOr(sandbox.EnvTaskNetPrefix, sandbox.DefaultTaskNetPrefix),
 		EgressNet:         envOr(sandbox.EnvEgressNet, sandbox.DefaultEgressNet),
+		MITMAddr:          strings.TrimSpace(os.Getenv("ARTEX_MITM_ADDR")),
+		ChainSecret:       token,
 	})
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
