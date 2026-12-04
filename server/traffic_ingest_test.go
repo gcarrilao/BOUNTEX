@@ -185,4 +185,55 @@ func TestTrafficIngestIdentity(t *testing.T) {
 	if w := request("POST", "/api/traffic/ingest", `{"task":"999999","exchanges":[`+ex("https://app.lab.example/", `{}`, `{}`)+`]}`); w.Code != 404 {
 		t.Fatalf("unknown task: %d", w.Code)
 	}
+
+	// By test account: the identity is named after the account's role and
+	// linked to it; the extension context shows it next to the account.
+	w = request("POST", "/api/tasks/"+id+"/credentials", `{"domain":"app.lab.example","username":"victim@lab.example","password":"pw","note":"victim"}`)
+	if w.Code != 201 {
+		t.Fatalf("add credential: %d %s", w.Code, w.Body)
+	}
+	var cred struct {
+		ID int64 `json:"id"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &cred)
+	w = request("POST", "/api/traffic/ingest", fmt.Sprintf(`{"task":"%s","credential_id":%d,"exchanges":[%s]}`, id, cred.ID,
+		ex("https://api.lab.example/v2/me", `{"authorization":"Bearer tok-V"}`, `{}`)))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"name":"victim"`) {
+		t.Fatalf("ingest by account: %d %s", w.Code, w.Body)
+	}
+	ident, err = s.m.pg.Identity(tid, "victim")
+	if err != nil || ident.CredentialID == nil || *ident.CredentialID != cred.ID || ident.Parts.Bearer != "tok-V" {
+		t.Fatalf("account identity: %+v %v", ident, err)
+	}
+	if w := request("POST", "/api/traffic/ingest", fmt.Sprintf(`{"task":"%s","credential_id":%d,"exchanges":[%s]}`, id, 987654,
+		ex("https://api.lab.example/v2/me", `{}`, `{}`))); w.Code != 400 {
+		t.Fatalf("foreign account: %d", w.Code)
+	}
+	w = request("GET", "/api/ext/context?url=https%3A%2F%2Fapi.lab.example%2Fv2%2Fme", "")
+	var ctx struct {
+		Task  string `json:"task"`
+		Tasks []struct {
+			ID      string `json:"id"`
+			InScope bool   `json:"in_scope"`
+		} `json:"tasks"`
+		Accounts []struct {
+			ID       int64          `json:"id"`
+			Password string         `json:"password"`
+			Identity map[string]any `json:"identity"`
+		} `json:"accounts"`
+		Others []map[string]any `json:"other_identities"`
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &ctx) != nil {
+		t.Fatalf("context: %d %s", w.Code, w.Body)
+	}
+	if ctx.Task != id || len(ctx.Accounts) != 1 || ctx.Accounts[0].Identity["name"] != "victim" || ctx.Accounts[0].Password == "pw" {
+		t.Fatalf("context: %s", w.Body)
+	}
+	if len(ctx.Others) != 1 || ctx.Others[0]["name"] != "attacker" {
+		t.Fatalf("unlinked identities: %v", ctx.Others)
+	}
+	w = request("GET", "/api/ext/context?url=https%3A%2F%2Fexample.org%2F", "")
+	if !strings.Contains(w.Body.String(), `"task":""`) {
+		t.Fatalf("out-of-scope tab selected a task: %s", w.Body)
+	}
 }

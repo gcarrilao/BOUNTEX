@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "BOUNTEX Traffic Capture",
-  "version": "1.1.0",
-  "description": "Capture the current tab's network traffic into your local BOUNTEX instance, optionally as a task identity, so operator-driven authenticated browsing becomes agent-visible evidence.",
-  "permissions": ["debugger", "storage", "tabs"],
+  "name": "BOUNTEX Capture",
+  "version": "2.0.0",
+  "description": "Record your browsing into BOUNTEX as a task's test account: the traffic becomes evidence and your logged-in session becomes the agents' identity.",
+  "permissions": ["debugger", "storage", "tabs", "identity", "alarms"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js" },
-  "action": { "default_popup": "popup.html", "default_title": "BOUNTEX Traffic Capture" }
+  "action": { "default_popup": "popup.html", "default_title": "BOUNTEX Capture" }
 }

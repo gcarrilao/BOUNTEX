@@ -417,7 +417,7 @@ async function approve(){
   if(r.status===401){tok=null;$("pw").classList.remove("hidden");$("pass").focus();$("msg").textContent="Sesión no válida: ingresá la contraseña.";return}
   const j=await r.json();
   if(!r.ok){$("msg").textContent=j.error||("error "+r.status);return}
-  document.body.innerHTML='<div class="card"><h1>'+"Listo ✔"+'</h1><p>Podés cerrar esta pestaña y volver a Claude Code.</p></div>';
+  document.body.innerHTML='<div class="card"><h1>'+"Listo ✔"+'</h1><p>Podés cerrar esta pestaña.</p></div>';
   location.href=j.redirect;
 }
 function deny(){

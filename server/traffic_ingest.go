@@ -41,6 +41,9 @@ func (s *Server) ingestTraffic(w http.ResponseWriter, r *http.Request) {
 		Exchanges []traffic.ExternalExchange `json:"exchanges"`
 		Task      string                     `json:"task"`
 		Identity  string                     `json:"identity"`
+		// CredentialID names the test account the operator is logged in as;
+		// it wins over Identity and links the identity to that account.
+		CredentialID int64 `json:"credential_id"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<20)).Decode(&req); err != nil {
 		writeErr(w, 400, "bad json: "+err.Error())
@@ -55,7 +58,7 @@ func (s *Server) ingestTraffic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Task, req.Identity = strings.TrimSpace(req.Task), strings.TrimSpace(req.Identity)
-	if req.Identity != "" && req.Task == "" {
+	if (req.Identity != "" || req.CredentialID != 0) && req.Task == "" {
 		writeErr(w, 400, "identity needs a task")
 		return
 	}
@@ -66,6 +69,16 @@ func (s *Server) ingestTraffic(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 404, "task "+req.Task+" not found")
 			return
 		}
+	}
+	var credID *int64
+	if t != nil && req.CredentialID != 0 {
+		tid, _ := parseTaskID(t.ID)
+		name, err := s.identityForCredential(tid, req.CredentialID)
+		if err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+		req.Identity, credID = name, &req.CredentialID
 	}
 
 	ingested, failed := 0, 0
@@ -82,7 +95,7 @@ func (s *Server) ingestTraffic(w http.ResponseWriter, r *http.Request) {
 	}
 	out := map[string]any{"ingested": ingested, "failed": failed}
 	if t != nil && req.Identity != "" {
-		res, err := s.identityFromIngest(t, req.Identity, req.Exchanges)
+		res, err := s.identityFromIngest(t, req.Identity, credID, req.Exchanges)
 		if err != nil {
 			out["identity_error"] = err.Error()
 		} else if res != nil {
@@ -99,7 +112,7 @@ func (s *Server) ingestTraffic(w http.ResponseWriter, r *http.Request) {
 // Cookies merge into the identity's jar, so a later page that sends only part
 // of the cookies does not drop the rest. Nothing in scope with session
 // material leaves the identity as it is (nil result).
-func (s *Server) identityFromIngest(t *Task, name string, exs []traffic.ExternalExchange) (map[string]any, error) {
+func (s *Server) identityFromIngest(t *Task, name string, credID *int64, exs []traffic.ExternalExchange) (map[string]any, error) {
 	info := taskSandboxRunInfo(s.m.pg, "", t.ID)
 	pol, err := sandbox.NewEgressPolicy(t.ID, info.ScopeDomains, info.ScopeCIDRs, nil)
 	if err != nil {
@@ -133,7 +146,7 @@ func (s *Server) identityFromIngest(t *Task, name string, exs []traffic.External
 		pick = pickCookie
 	}
 	in := db.IdentityInput{Name: name, Host: pick.origin, Parts: pick.parts, Source: "user",
-		Note: "operator browser session (traffic capture extension)"}
+		Note: "operator browser session (traffic capture extension)", CredentialID: credID}
 	if prevErr == nil {
 		if prev.Host == pick.origin {
 			in.Parts.Cookie = mergeCookies(prev.Parts.Cookie, pick.parts.Cookie)
@@ -142,7 +155,9 @@ func (s *Server) identityFromIngest(t *Task, name string, exs []traffic.External
 			}
 		}
 		in.AuthCheck = prev.AuthCheck
-		in.CredentialID = prev.CredentialID
+		if in.CredentialID == nil {
+			in.CredentialID = prev.CredentialID
+		}
 		// The pinned principal stays only while the session is the same one; a
 		// new bearer may be another account, which the agent re-derives.
 		if in.Parts.Bearer == prev.Parts.Bearer {
@@ -153,13 +168,7 @@ func (s *Server) identityFromIngest(t *Task, name string, exs []traffic.External
 	if err != nil {
 		return nil, err
 	}
-	auth := "cookie"
-	if ident.Parts.Bearer != "" {
-		auth = "bearer"
-	} else if ident.Parts.Headers["Authorization"] != "" {
-		auth = "authorization"
-	}
-	return map[string]any{"name": ident.Name, "host": ident.Host, "auth": auth}, nil
+	return extIdentityDTO(ident), nil
 }
 
 type sessionSeen struct {

@@ -218,17 +218,25 @@ worker remains confined to the intent it claimed.
   <summary>Using the traffic capture extension</summary>
 
   - Load the unpacked extension from `extension/` (Chrome/Edge: Developer Mode → Load unpacked);
-  - In the popup, set your BOUNTEX URL and token, then press **Start capture** on the tab you are
-    browsing;
-  - Optionally pick a **Task** (exchanges are attributed to it) and an **Identity** name such as
-    `attacker`: your logged-in session (the bearer or cookies of the task's in-scope hosts) becomes
-    that task identity, ready for `authz_matrix` and the `identity_*` tools. A request with
-    `Authorization` wins over cookie-only page loads, cookies merge across batches, and later
-    batches keep the identity fresh. Use one browser profile per identity;
-  - Use the site normally; text requests/responses are batched to `POST /api/traffic/ingest`
-    (authenticated). Binary bodies (images, fonts) are skipped, bodies are truncated at 256 KiB,
-    batches are capped at 50 entries;
-  - Press **Stop** when done. Everything stays in your local traffic store.
+  - **Connect** once: the extension finds a local instance on `localhost:8787` by itself (type the
+    URL of a remote one) and opens BOUNTEX's OAuth consent page, the same one the MCP uses. If you are
+    logged in to the console you only approve. Tokens refresh by themselves for 30 days;
+  - Open the popup on the target: the task whose scope holds the tab's host is already selected
+    (✓ marks in-scope tasks), and its **test accounts** are listed with the state of each one's
+    identity (bearer or cookie, last update, JWT expiry);
+  - Press **Grabar** (record) next to the account you are logging in as, and log in. Your in-scope
+    session (`Authorization`, `Cookie`, `Set-Cookie`) becomes the identity linked to that account
+    (named after its role note, such as `attacker`), ready for `authz_matrix` and the `identity_*`
+    tools. A request with `Authorization` wins over cookie-only page loads, and cookies merge across
+    batches. A missing account can be added from the popup. **Grabar sin cuenta** records traffic
+    only;
+  - Exchanges are sent in the background every 2 s or 10 requests, with retries, and the queue
+    survives Chrome putting the extension's worker to sleep. The badge counts the requests sent.
+    Binary bodies (images, fonts) are skipped and bodies are truncated at 256 KiB;
+  - Cookies belong to the browser profile: log out before recording another account, or use one
+    Chrome profile per account (the popup warns when the profile recently recorded another account).
+    Chrome shows a "being debugged" bar while recording, and opening DevTools on the tab stops it;
+  - Press **Detener** (stop) when done.
 
   </details>
 - **Opt-in shared browser with live view and take-over** (Function → Browser): disabled by default

@@ -1,60 +1,99 @@
 <!DOCTYPE html>
-<html>
+<html lang="es">
 <head>
   <meta charset="utf-8" />
   <style>
-    body { font: 13px system-ui, sans-serif; width: 320px; margin: 0; padding: 12px; }
-    h1 { font-size: 14px; margin: 0 0 10px; }
-    label { display: block; margin: 8px 0 2px; color: #444; }
-    input, select { width: 100%; box-sizing: border-box; padding: 5px; }
-    button { margin-top: 10px; padding: 6px 12px; cursor: pointer; }
-    #start { background: #6b34db; color: #fff; border: 0; border-radius: 4px; }
-    #stop { background: #eee; border: 1px solid #ccc; border-radius: 4px; }
-    #status { margin-top: 10px; line-height: 1.5; color: #333; white-space: pre-wrap; }
-    #error { color: #b91c1c; white-space: pre-wrap; }
-    .muted { color: #777; font-size: 11px; margin-top: 10px; line-height: 1.4; }
-    fieldset { border: 1px solid #ddd; border-radius: 4px; margin: 10px 0 0; padding: 4px 8px 8px; }
-    legend { color: #555; font-size: 12px; }
+    :root { --bg:#0f0b1a; --card:#1a1428; --line:#3a2d5c; --fg:#e8e4f3; --mut:#9d94b5; --acc:#6b34db; --ok:#22c55e; --warn:#f59e0b; --err:#f87171; }
+    * { box-sizing: border-box; }
+    body { font: 13px system-ui, sans-serif; width: 360px; margin: 0; padding: 12px; background: var(--bg); color: var(--fg); }
+    header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    h1 { font-size: 14px; margin: 0; letter-spacing: .3px; }
+    .mut { color: var(--mut); font-size: 11px; }
+    a { color: #b79cff; cursor: pointer; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+    input, select { width: 100%; padding: 7px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); margin: 4px 0; }
+    button { padding: 7px 10px; border-radius: 6px; border: 0; cursor: pointer; font-weight: 600; background: #2a2240; color: var(--fg); }
+    button.pri { background: var(--acc); color: #fff; }
+    button.stop { background: #7f1d1d; color: #fff; width: 100%; }
+    button:disabled { opacity: .5; cursor: default; }
+    .row { display: flex; gap: 6px; align-items: center; }
+    .grow { flex: 1; min-width: 0; }
+    .acct { display: flex; gap: 8px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); }
+    .acct:first-of-type { border-top: 0; }
+    .acct .who { flex: 1; min-width: 0; }
+    .acct .user { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; background: #555; }
+    .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.err { background: var(--err); }
+    .scope { font-size: 11px; margin-top: 2px; }
+    .in { color: var(--ok); } .out { color: var(--warn); }
+    .rec { border-color: #c2410c; }
+    .big { font-size: 15px; font-weight: 600; }
+    .err { color: var(--err); white-space: pre-wrap; margin-top: 6px; }
+    .warnbox { color: var(--warn); font-size: 12px; margin: 6px 0; }
+    .hidden { display: none !important; }
+    .pulse { animation: p 1.2s infinite; } @keyframes p { 50% { opacity: .35; } }
   </style>
 </head>
 <body>
-  <h1>BOUNTEX Traffic Capture</h1>
+  <header>
+    <h1>BOUNTEX Capture</h1>
+    <span id="conninfo" class="mut"></span>
+  </header>
 
-  <label for="serverUrl">BOUNTEX URL</label>
-  <input id="serverUrl" placeholder="http://localhost:8787" />
-  <label for="token">Token</label>
-  <input id="token" type="password" placeholder="console JWT (localStorage artex_token)" />
+  <!-- not connected -->
+  <section id="vConnect" class="card hidden">
+    <div class="big">Conectar con BOUNTEX</div>
+    <p class="mut">Se abre la página de autorización de tu instancia; si ya estás logueado en la consola solo aprobás.</p>
+    <input id="server" placeholder="http://localhost:8787 o https://tu-instancia" />
+    <button id="connect" class="pri" style="width:100%">Conectar</button>
+  </section>
 
-  <fieldset>
-    <legend>Attribute to a task (optional)</legend>
-    <label for="task">Task</label>
-    <select id="task"><option value="">— none (global traffic) —</option></select>
-    <label for="identity">Identity</label>
-    <input id="identity" placeholder="e.g. attacker, victim, admin" list="identityNames" />
-    <datalist id="identityNames">
-      <option value="attacker"></option>
-      <option value="victim"></option>
-      <option value="admin"></option>
-    </datalist>
-  </fieldset>
+  <!-- recording -->
+  <section id="vRec" class="card rec hidden">
+    <div class="big"><span class="dot err pulse"></span><span id="recTitle"></span></div>
+    <div id="recSub" class="mut"></div>
+    <div id="recIdent" style="margin:6px 0"></div>
+    <div id="recStats" class="mut"></div>
+    <div id="recErr" class="err"></div>
+    <div class="row" style="margin-top:8px">
+      <button id="stop" class="stop">Detener</button>
+    </div>
+    <div class="row" style="margin-top:6px; justify-content:space-between">
+      <a id="recTab">Ir a la pestaña</a><a id="recOpen">Ver en BOUNTEX ↗</a>
+    </div>
+  </section>
 
-  <button id="save">Save settings</button>
-  <button id="start">Start capture</button>
-  <button id="stop">Stop</button>
-  <button id="flush">Flush now</button>
+  <!-- connected, idle -->
+  <section id="vIdle" class="hidden">
+    <div class="card">
+      <label class="mut">Tarea</label>
+      <select id="task"></select>
+      <div id="scope" class="scope"></div>
+    </div>
+    <div id="accountsCard" class="card hidden">
+      <div class="row" style="justify-content:space-between">
+        <b>¿Como quién navegás?</b><a id="open">Ver en BOUNTEX ↗</a>
+      </div>
+      <div id="warnProfile" class="warnbox hidden"></div>
+      <div id="accounts"></div>
+      <div id="addForm" class="hidden" style="margin-top:6px">
+        <input id="aUser" placeholder="usuario o email" />
+        <input id="aPass" type="password" placeholder="contraseña (opcional)" />
+        <input id="aRole" placeholder="rol: attacker, victim, admin…" />
+        <div class="row"><button id="aSave" class="pri grow">Guardar cuenta</button><button id="aCancel">Cancelar</button></div>
+      </div>
+      <div class="row" style="margin-top:8px; justify-content:space-between">
+        <a id="addToggle">+ Agregar cuenta de prueba</a>
+        <a id="startNoAcct">Grabar sin cuenta</a>
+      </div>
+    </div>
+    <div id="noTask" class="card hidden"><div class="mut">Esta pestaña no está en el scope de ninguna tarea activa. Elegí una tarea arriba, o grabá el tráfico sin tarea.</div>
+      <button id="startGlobal" style="width:100%;margin-top:8px">Grabar sin tarea</button></div>
+    <div id="last" class="mut"></div>
+  </section>
 
-  <div id="status"></div>
-  <div id="error"></div>
-
-  <p class="muted">
-    Start on the tab you are browsing, log in and use the app normally;
-    captured text requests/responses land in your BOUNTEX traffic store as
-    evidence. With a task, they are attributed to it. With an identity too,
-    your logged-in session (bearer / cookies of in-scope hosts) becomes that
-    task identity, so the agents can act as it. Use one browser profile per
-    identity. Binary bodies (images, fonts) are skipped.
-  </p>
-
+  <div id="error" class="err"></div>
   <script src="popup.js"></script>
 </body>
 </html>
