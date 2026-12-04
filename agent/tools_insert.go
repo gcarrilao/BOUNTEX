@@ -118,8 +118,9 @@ type assetInputItem struct {
 	Proto string `json:"proto"`
 
 	// ---- endpoint ----
-	Method string           `json:"method"`
-	Params []map[string]any `json:"params"`
+	Method    string           `json:"method"`
+	Params    []map[string]any `json:"params"`
+	Operation string           `json:"operation"`
 }
 
 // insertAssetsRuleLoadFailure refuses the whole insert_assets call when
@@ -235,6 +236,10 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 					"port":         intp("port number (required for non-HTTP service)"),
 					// endpoint
 					"method": str("HTTP method: GET/POST/PUT/PATCH/DELETE etc. (required for endpoint)"),
+					"operation": str("endpoint only, optional: the operation called on a URL that does not name it — " +
+						"\"graphql:query GetUser\", \"graphql:mutation AddFolder\", \"jsonrpc:user.get\", \"soap:GetQuote\", \"param:action=delete\". " +
+						"One asset per operation, so each GraphQL query/mutation counts in coverage on its own. Operations sent through the recording proxy " +
+						"are registered automatically; use this for ones seen only in code (JS bundles, introspection, docs)."),
 					"params": map[string]any{
 						"type":        "array",
 						"description": "list of request parameters, each with location(query/body/header/path)/name/value/type (optional, appended not overwritten)",
@@ -371,12 +376,17 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 					}
 
 				case "endpoint":
+					op := strings.TrimSpace(item.Operation)
+					if len(op) > 200 {
+						op = op[:200]
+					}
 					id, err = t.as.UpsertEndpoint(db.UpsertEndpointReq{
-						URL:    item.URL,
-						Method: item.Method,
-						Params: item.Params,
-						IP:     item.ServiceIP,
-						TaskID: taskID,
+						URL:       item.URL,
+						Method:    item.Method,
+						Operation: op,
+						Params:    item.Params,
+						IP:        item.ServiceIP,
+						TaskID:    taskID,
 					})
 
 				default:

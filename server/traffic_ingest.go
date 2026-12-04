@@ -92,7 +92,7 @@ func (s *Server) ingestTraffic(w http.ResponseWriter, r *http.Request) {
 		e := &req.Exchanges[i]
 		e.RequestBody = truncateBody(e.RequestBody)
 		e.ResponseBody = truncateBody(e.ResponseBody)
-		e.TaskID = req.Task
+		e.TaskID, e.Actor = req.Task, req.Identity
 		if err := tr.RecordExternal(*e); err != nil {
 			failed++
 			continue
@@ -122,18 +122,21 @@ func (s *Server) ingestForProgram(w http.ResponseWriter, tr *traffic.Traffic, pr
 		writeErr(w, 404, "program "+program+" not found")
 		return
 	}
+	actor := ""
 	if credID != 0 {
-		if _, err := s.programIdentityName(cid, credID); err != nil {
+		name, err := s.programIdentityName(cid, credID)
+		if err != nil {
 			writeErr(w, 400, err.Error())
 			return
 		}
+		actor = name
 	}
 	ingested, failed := 0, 0
 	for i := range exs {
 		e := &exs[i]
 		e.RequestBody = truncateBody(e.RequestBody)
 		e.ResponseBody = truncateBody(e.ResponseBody)
-		e.TaskID = programOwner(cid)
+		e.TaskID, e.Actor = programOwner(cid), actor
 		if err := tr.RecordExternal(*e); err != nil {
 			failed++
 			continue

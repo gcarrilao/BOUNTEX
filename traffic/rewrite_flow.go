@@ -527,7 +527,7 @@ func (s *sink) Response(f *mproxy.Flow) {
 		return
 	}
 	rq, lines := originalRequest(f, snap)
-	rq.task = s.t.flowTask(f)
+	rq.task, rq.actor = s.t.flowTask(f), s.t.flowActor(f)
 	rs := flowResponseView(f.Response)
 	res := s.applyResponse(f, set, hooks, rewrite.Input{
 		Request:  engineRequest(f.Request), // as sent to the target
@@ -590,7 +590,7 @@ func (s *sink) rewriteStream(f *mproxy.Flow, kind string) (rq requestView, rs re
 		hooks = snap.hooks
 	}
 	rq, lines = originalRequest(f, snap)
-	rq.task = s.t.flowTask(f)
+	rq.task, rq.actor = s.t.flowTask(f), s.t.flowActor(f)
 	if kind == "sse" {
 		rs = flowResponseView(f.Response)
 	}

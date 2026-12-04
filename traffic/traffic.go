@@ -286,7 +286,10 @@ type Traffic struct {
 	headerInject atomic.Pointer[HeaderInjector]
 	// identityResolve turns X-Bountex-Identity into a session (identity_inject.go).
 	identityResolve atomic.Pointer[IdentityResolver]
-	owned           sync.Map // task id -> *ownedSet
+	// actors holds, per in-flight flow, the identity injectIdentity sent it as,
+	// until the exchange is recorded (flowActor).
+	actors sync.Map
+	owned  sync.Map // task id -> *ownedSet
 	// rewriteRules is the compiled snapshot of the rewrite rules, replaced as a
 	// whole by SetRewriteRules and applied by the sink (rewrite_flow.go).
 	rewriteRules atomic.Pointer[rewrite.Set]
@@ -520,7 +523,19 @@ func ensureExchangeTaskColumn(ctx context.Context, conn *sql.Conn) error {
 			return err
 		}
 	}
-	_, err := conn.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_ex_task ON exchanges(task_id, ts) WHERE task_id <> ''`)
+	if _, err := conn.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_ex_task ON exchanges(task_id, ts) WHERE task_id <> ''`); err != nil {
+		return err
+	}
+	// actor: the identity the exchange was sent as ('' = none injected).
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('exchanges') WHERE name='actor'`).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		if _, err := conn.ExecContext(ctx, `ALTER TABLE exchanges ADD COLUMN actor TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+	_, err := conn.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS feed_cursors (name TEXT PRIMARY KEY, last_rowid INTEGER NOT NULL)`)
 	return err
 }
 
@@ -710,7 +725,7 @@ func proxyCausedErr(err error) bool {
 // above maxInlineBody spill to the content-addressed blob store.
 func (t *Traffic) record(f *mproxy.Flow) {
 	rq := flowRequestView(f.Request)
-	rq.task = t.flowTask(f)
+	rq.task, rq.actor = t.flowTask(f), t.flowActor(f)
 	t.recordViews(rq, flowResponseView(f.Response), nil)
 }
 
@@ -718,7 +733,7 @@ func (t *Traffic) record(f *mproxy.Flow) {
 // write failed), so a replay can learn exactly which exchange it produced.
 func (t *Traffic) recordFlow(f *mproxy.Flow) string {
 	rq := flowRequestView(f.Request)
-	rq.task = t.flowTask(f)
+	rq.task, rq.actor = t.flowTask(f), t.flowActor(f)
 	job, id := t.writeViews(rq, flowResponseView(f.Response), nil)
 	if job != nil {
 		t.ftsq.add(*job)
@@ -741,6 +756,9 @@ type requestView struct {
 	unavailable bool
 	// task is the BOUNTEX task the client connection was attributed to (chain.go).
 	task string
+	// actor is the task identity the proxy sent the request as
+	// (X-Bountex-Identity, identity_inject.go), "" when none was injected.
+	actor string
 }
 
 // responseView is the response an exchange records: what the target answered.
@@ -838,10 +856,10 @@ func (t *Traffic) writeViews(rq requestView, rs responseView, lines []rewrite.Tr
 	}
 	// path stays empty for db-resident exchanges; a non-empty path marks a legacy
 	// row whose bodies still live in the old on-disk tree (see Get).
-	res, err := tx.Exec(`INSERT OR REPLACE INTO exchanges(id,ts,host,method,url_template,url,status,content_type,req_len,resp_len,path,task_id)
-VALUES(?,?,?,?,?,?,?,?,?,?,'',?)`,
+	res, err := tx.Exec(`INSERT OR REPLACE INTO exchanges(id,ts,host,method,url_template,url,status,content_type,req_len,resp_len,path,task_id,actor)
+VALUES(?,?,?,?,?,?,?,?,?,?,'',?,?)`,
 		id, now.Unix(), host, method, tmpl, url, rs.status, ct,
-		len(rq.body), len(rs.body), rq.task)
+		len(rq.body), len(rs.body), rq.task, rq.actor)
 	if err != nil {
 		fail("writing index", err)
 		return nil, ""

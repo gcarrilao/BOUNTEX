@@ -976,9 +976,16 @@ func (s *AssetStore) linkHostAssets(domain, rootDomain string, taskID int64) {
 type UpsertEndpointReq struct {
 	URL    string
 	Method string
-	Params []map[string]any
-	IP     string // optional
-	TaskID int64
+	// Operation is what the request calls on a URL that does not say it
+	// (package apiop: "graphql:mutation AddFolder", "jsonrpc:user.get"…);
+	// "" for an ordinary endpoint.
+	Operation string
+	Params    []map[string]any
+	IP        string // optional
+	TaskID    int64
+	// CompanyID attributes the endpoint to a program when the URL's scope
+	// does not resolve one (0 = by scope only).
+	CompanyID int64
 }
 
 // UpsertEndpoint inserts or merges an endpoint asset. Domain, port, root_domain
@@ -1011,6 +1018,10 @@ func (s *AssetStore) UpsertEndpoint(req UpsertEndpointReq) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	if companyID == nil && req.CompanyID > 0 {
+		cid := req.CompanyID
+		companyID = &cid
+	}
 
 	var taskIDs string
 	if req.TaskID > 0 {
@@ -1042,10 +1053,10 @@ func (s *AssetStore) UpsertEndpoint(req UpsertEndpointReq) (int64, error) {
 	err = s.tx.QueryRow(`
 INSERT INTO assets(
     type, url, method, domain, ip, port, root_domain,
-    params, company_id, company_source, task_ids, c_segment
+    params, company_id, company_source, task_ids, c_segment, operation
 )
-VALUES ('endpoint', $1, $2, $3, $4, $5, $6, $7::jsonb[], $8, 'scope', $9::bigint[], $10::cidr)
-ON CONFLICT (url, method) WHERE type = 'endpoint' DO UPDATE SET
+VALUES ('endpoint', $1, $2, $3, $4, $5, $6, $7::jsonb[], $8, 'scope', $9::bigint[], $10::cidr, $11)
+ON CONFLICT (url, method, operation) WHERE type = 'endpoint' DO UPDATE SET
     params     = (
         SELECT ARRAY(
             SELECT DISTINCT ON ((elem->>'location'), (elem->>'name')) elem
@@ -1068,7 +1079,7 @@ ON CONFLICT (url, method) WHERE type = 'endpoint' DO UPDATE SET
     last_seen  = now()
 RETURNING id`,
 		normURL, method, domainVal, ipVal, nullableInt(port), rootDomainVal,
-		paramsJSON, companyID, taskIDs, csegVal,
+		paramsJSON, companyID, taskIDs, csegVal, strings.TrimSpace(req.Operation),
 	).Scan(&id)
 	if err != nil {
 		return 0, err
@@ -1556,4 +1567,41 @@ func scanAssets(rows *sql.Rows) ([]*Asset, error) {
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+// RecordEndpointSeen notes on an endpoint asset that owner ("task:<n>" or
+// "program:<n>") sent it as actor ("attacker", "anonymous"…) and got status:
+// extra.seen[owner][actor] = {status (last), n (requests), ok (2xx answers),
+// last (unix time)}, and extra.observed = true (called on the wire, not only
+// read from code). The coverage of a task counts an operation its own traffic
+// called as tested, and the per-actor split is the authz matrix of the
+// operation (who called it, who was answered).
+func (s *AssetStore) RecordEndpointSeen(id int64, owner, actor string, status int, at int64) error {
+	ok := 0
+	if status >= 200 && status < 300 {
+		ok = 1
+	}
+	_, err := s.db.Exec(`
+UPDATE assets SET extra = jsonb_set(
+    jsonb_set(extra || '{"observed":true}'::jsonb, '{seen}', COALESCE(extra->'seen', '{}'::jsonb), true),
+    ARRAY['seen', $2::text],
+    COALESCE(extra->'seen'->$2::text, '{}'::jsonb) || jsonb_build_object($3::text, jsonb_build_object(
+        'status', $4::int,
+        'n',  COALESCE((extra->'seen'->$2::text->$3::text->>'n')::int, 0) + 1,
+        'ok', COALESCE((extra->'seen'->$2::text->$3::text->>'ok')::int, 0) + $5::int,
+        'last', $6::bigint)),
+    true),
+    last_seen = now()
+WHERE id = $1 AND type = 'endpoint'`, id, owner, actor, status, ok, at)
+	return err
+}
+
+// EndpointOperationValues returns the distinct values of a dispatcher
+// parameter already recorded as operations on (url, method): the rows whose
+// operation starts with "param:<param>=".
+func (s *AssetStore) EndpointOperationValues(rawURL, method, param string) (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT count(*) FROM assets WHERE type='endpoint' AND url=$1 AND method=$2 AND starts_with(operation, $3)`,
+		normalizeURL(rawURL), strings.ToUpper(method), "param:"+param+"=").Scan(&n)
+	return n, err
 }

@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net"
 	"sort"
@@ -447,7 +448,8 @@ const declaredScopeFilter = `(ts.source <> 'auto' OR EXISTS (
 const covTargetCTE = `
 target AS (
   SELECT DISTINCT a.id, a.type,
-         COALESCE(a.url, a.domain, a.ip, a.app_name, a.root_domain, '') AS label
+         CASE WHEN a.type = 'endpoint' THEN concat_ws(' ', NULLIF(a.method,''), a.url, NULLIF(a.operation,''))
+              ELSE COALESCE(a.url, a.domain, a.ip, a.app_name, a.root_domain, '') END AS label
   FROM assets a
   JOIN task_scope ts ON ts.task_id = $1 AND (
        (ts.kind='company'     AND a.company_id = ts.company_id)
@@ -465,6 +467,10 @@ tested AS (
   FROM exploration_anchors ea
   JOIN exploration_nodes en ON en.id = ea.node_id
   WHERE en.exploration_id = $2 AND en.kind = 'fact'
+  UNION
+  -- an operation this task's own traffic called (operation index, RecordEndpointSeen)
+  SELECT t.id FROM target t JOIN assets a ON a.id = t.id
+  WHERE a.type = 'endpoint' AND a.operation <> '' AND a.extra->'seen' ? ('task:' || $1::text)
 )`
 
 // TaskCoverage computes rough per-type coverage for a task. taskID indexes
@@ -829,4 +835,62 @@ ORDER BY t.id LIMIT $`+limPos+` OFFSET $`+offPos, pageArgs...)
 		out = append(out, a)
 	}
 	return out, total, rows.Err()
+}
+
+// OperationSeen is one actor's record on an operation (RecordEndpointSeen).
+type OperationSeen struct {
+	Status int   `json:"status"`
+	N      int   `json:"n"`
+	OK     int   `json:"ok"`
+	Last   int64 `json:"last"`
+}
+
+// TaskOperation is an endpoint operation in a task's scope.
+type TaskOperation struct {
+	ID        int64                               `json:"id"`
+	Method    string                              `json:"method"`
+	URL       string                              `json:"url"`
+	Operation string                              `json:"operation"`
+	Observed  bool                                `json:"observed"`
+	Seen      map[string]map[string]OperationSeen `json:"seen"` // owner -> actor -> record
+}
+
+// TaskOperations lists the endpoint operations in a task's coverage scope
+// (same match as TaskCoverage), and the names of the task's identities.
+func (s *AssetStore) TaskOperations(taskID int64) ([]TaskOperation, []string, error) {
+	rows, err := s.db.Query(`WITH `+covTargetCTE+`
+SELECT a.id, COALESCE(a.method,''), COALESCE(a.url,''), a.operation,
+       COALESCE((a.extra->>'observed')::boolean, false), COALESCE(a.extra->'seen', '{}'::jsonb)::text
+FROM target t JOIN assets a ON a.id = t.id
+WHERE a.type = 'endpoint' AND a.operation <> ''
+ORDER BY a.url, a.operation`, taskID, int64(0))
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	var ops []TaskOperation
+	for rows.Next() {
+		var o TaskOperation
+		var seen string
+		if err := rows.Scan(&o.ID, &o.Method, &o.URL, &o.Operation, &o.Observed, &seen); err != nil {
+			return nil, nil, err
+		}
+		_ = json.Unmarshal([]byte(seen), &o.Seen)
+		ops = append(ops, o)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	var names []string
+	nrows, err := s.db.Query(`SELECT name FROM identities WHERE task_id=$1 ORDER BY name`, taskID)
+	if err == nil {
+		defer nrows.Close()
+		for nrows.Next() {
+			var n string
+			if nrows.Scan(&n) == nil {
+				names = append(names, n)
+			}
+		}
+	}
+	return ops, names, nil
 }

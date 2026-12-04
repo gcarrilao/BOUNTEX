@@ -65,4 +65,16 @@ func (s *sink) injectIdentity(f *mproxy.Flow) {
 	for _, h := range headers {
 		f.Request.Header.Set(h.Name, h.Value)
 	}
+	s.t.actors.Store(keyOf(f), name)
+}
+
+// flowActor returns, and forgets, the identity f was sent as.
+func (t *Traffic) flowActor(f *mproxy.Flow) string {
+	if f == nil {
+		return ""
+	}
+	if v, ok := t.actors.LoadAndDelete(keyOf(f)); ok {
+		return v.(string)
+	}
+	return ""
 }
