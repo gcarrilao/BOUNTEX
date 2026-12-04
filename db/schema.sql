@@ -1651,3 +1651,47 @@ CREATE INDEX IF NOT EXISTS idx_coverage_ledger_history_task ON coverage_ledger_h
 -- written with the guarded terminal status, cleared when the task moves back to a
 -- non-terminal state (revive), so an earlier run's reason never marks a later one.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS end_reason TEXT NOT NULL DEFAULT '';
+
+-- Programs: a company is the program (bug bounty) or engagement (pentest) its
+-- tasks are launched from. Besides its in-scope company_scope it holds what
+-- every task of it inherits: out-of-scope assets (company_scope_exclusions,
+-- enforced by the egress), rules (out-of-scope vulnerability classes, program
+-- rules, headers every in-scope request must carry, notes), test accounts and
+-- the sessions the operator recorded for them (company_identities).
+CREATE TABLE IF NOT EXISTS company_scope_exclusions (
+    id         BIGSERIAL PRIMARY KEY,
+    company_id BIGINT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    raw        TEXT NOT NULL,
+    domain     TEXT NOT NULL,
+    reason     TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (company_id, domain)
+);
+CREATE TABLE IF NOT EXISTS company_rules (
+    company_id BIGINT PRIMARY KEY REFERENCES companies(id) ON DELETE CASCADE,
+    rules      TEXT NOT NULL DEFAULT '{}',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS company_credentials (
+    id         BIGSERIAL PRIMARY KEY,
+    company_id BIGINT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    domain     TEXT NOT NULL,
+    username   TEXT NOT NULL,
+    password   TEXT NOT NULL DEFAULT '',
+    note       TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (company_id, domain, username)
+);
+CREATE TABLE IF NOT EXISTS company_identities (
+    id            BIGSERIAL PRIMARY KEY,
+    company_id    BIGINT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    name          TEXT NOT NULL,
+    host          TEXT NOT NULL,
+    parts         TEXT NOT NULL DEFAULT '',
+    credential_id BIGINT REFERENCES company_credentials(id) ON DELETE SET NULL,
+    note          TEXT NOT NULL DEFAULT '',
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (company_id, name)
+);

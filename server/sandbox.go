@@ -159,6 +159,18 @@ func taskSandboxRunInfo(pg *db.DB, dataDir, taskID string) agent.SandboxRunInfo 
 			}
 			rows.Close()
 		}
+		// The program's out-of-scope assets travel in the same list with a "!"
+		// prefix; the egress policy lets the most specific entry win.
+		if rows, err := pg.Query(`SELECT domain FROM company_scope_exclusions WHERE company_id=$1`, cid); err == nil {
+			for rows.Next() {
+				var dom string
+				if rows.Scan(&dom) == nil && dom != "" && !seenDom["!"+dom] {
+					seenDom["!"+dom] = true
+					info.ScopeDomains = append(info.ScopeDomains, "!"+strings.ToLower(dom))
+				}
+			}
+			rows.Close()
+		}
 	}
 	if rows, err := pg.Query(`SELECT kind, pattern FROM task_intercept_rules WHERE task_id=$1 AND enabled=true AND action='allow'`, tid); err == nil {
 		defer rows.Close()

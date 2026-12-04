@@ -77,48 +77,48 @@ async function render() {
 function renderRec(st) {
   const r = st.rec;
   $("recTitle").textContent = r.account ? `Grabando como ${r.account}` : "Grabando tráfico";
-  $("recSub").textContent = r.taskName ? `tarea #${r.task} · ${r.taskName}` : (r.task ? `tarea #${r.task}` : "sin tarea (tráfico global)");
+  $("recSub").textContent = r.programName ? `programa ${r.programName}` : (r.program ? `programa #${r.program}` : "sin programa (tráfico global)");
   $("recIdent").replaceChildren();
   if (r.credentialId) {
     $("recIdent").append(r.identity
-      ? el("div", {}, `identidad "${r.identity.name}" `, identityLine(r.identity))
-      : el("div", { class: "mut" }, "Logueate en la pestaña: la sesión se guarda sola como identidad."));
+      ? el("div", {}, `sesión "${r.identity.name}" `, identityLine(r.identity))
+      : el("div", { class: "mut" }, "Logueate en la pestaña: la sesión se guarda sola en el programa y la usan todas sus tareas."));
   }
   $("recStats").textContent = `${r.ingested} requests enviadas${st.queued ? ` · ${st.queued} en cola` : ""}${r.failed ? ` · ${r.failed} rechazadas` : ""}`;
   $("recErr").textContent = r.lastError || "";
   $("recTab").onclick = () => chrome.tabs.update(r.tabId, { active: true });
-  $("recOpen").onclick = () => chrome.tabs.create({ url: server + (r.task ? "/function/tasks/detail?id=" + r.task : "/function/traffic") });
+  $("recOpen").onclick = () => chrome.tabs.create({ url: server + (r.program ? "/function/programs?id=" + r.program : "/function/traffic") });
 }
 
-async function loadContext(task) {
+async function loadContext(program) {
   $("error").textContent = "";
-  const out = await send({ type: "context", tab, task });
+  const out = await send({ type: "context", tab, program });
   if (!out.ok) {
     $("error").textContent = out.error;
     return;
   }
   ctx = out;
-  const sel = $("task");
-  sel.replaceChildren(el("option", { value: "" }, "— ninguna (tráfico global) —"));
-  for (const t of ctx.tasks) {
-    const o = el("option", { value: t.id }, `${t.in_scope ? "✓ " : ""}#${t.id} ${t.name || "(sin nombre)"}${t.status === "running" ? "" : ` · ${t.status}`}`);
-    sel.append(o);
+  const sel = $("program");
+  sel.replaceChildren(el("option", { value: "" }, "— ninguno (tráfico global) —"));
+  for (const p of ctx.programs) {
+    sel.append(el("option", { value: p.id }, `${p.in_scope ? "✓ " : ""}${p.name}`));
   }
-  sel.value = ctx.task || "";
-  const cur = ctx.tasks.find((t) => t.id === ctx.task);
+  sel.value = ctx.program || "";
+  const cur = ctx.programs.find((p) => p.id === ctx.program);
   $("scope").className = "scope " + (cur && cur.in_scope ? "in" : "out");
   $("scope").textContent = !ctx.host ? "Esta pestaña no es una página web." :
-    cur ? (cur.in_scope ? `${ctx.host} está en el scope` : `${ctx.host} NO está en el scope de esta tarea: la sesión no se guardará como identidad`) : "";
-  show("noTask", !ctx.task);
-  show("accountsCard", !!ctx.task);
-  if (ctx.task) renderAccounts();
+    cur ? (cur.in_scope ? `${ctx.host} está en el scope` + (ctx.live_tasks ? ` · ${ctx.live_tasks} tarea(s) activa(s) usan sus sesiones` : "")
+      : `${ctx.host} NO está en el scope de este programa: la sesión no se guardará`) : "";
+  show("noTask", !ctx.program);
+  show("accountsCard", !!ctx.program);
+  if (ctx.program) renderAccounts();
 }
 
 function renderAccounts() {
   const box = $("accounts");
   box.replaceChildren();
   const accts = ctx.accounts || [];
-  if (!accts.length) box.append(el("div", { class: "mut" }, "Esta tarea no tiene cuentas de prueba todavía. Agregá la que vas a usar."));
+  if (!accts.length) box.append(el("div", { class: "mut" }, "Este programa no tiene cuentas de prueba todavía. Agregá la que vas a usar."));
   for (const a of accts) {
     const role = a.note ? ` · ${a.note}` : "";
     box.append(el("div", { class: "acct" },
@@ -144,8 +144,8 @@ async function start(account) {
   const warned = $("warnProfile").dataset.cred;
   if (account && warned && warned !== String(account.id) &&
       !confirm(`Este perfil tiene la sesión de otra cuenta. ¿Ya cerraste sesión y vas a entrar como ${account.username}?`)) return;
-  const cur = ctx.tasks.find((t) => t.id === ctx.task);
-  const out = await send({ type: "start", tabId: tab.id, task: ctx.task, taskName: cur ? cur.name : "",
+  const cur = (ctx.programs || []).find((p) => p.id === ctx.program);
+  const out = await send({ type: "start", tabId: tab.id, program: ctx.program || "", programName: cur ? cur.name : "",
     credentialId: account ? account.id : 0, account: account ? account.username : "" });
   if (!out.ok) { $("error").textContent = out.error; return; }
   render();
@@ -167,7 +167,7 @@ $("connect").onclick = async () => {
   render();
 };
 $("server").addEventListener("keydown", (e) => e.key === "Enter" && $("connect").click());
-$("task").onchange = () => loadContext($("task").value || "-");
+$("program").onchange = () => loadContext($("program").value || "-");
 $("stop").onclick = async () => { await send({ type: "stop" }); ctx = null; render(); };
 $("open").onclick = () => chrome.tabs.create({ url: consoleURL() });
 $("startNoAcct").onclick = () => start(null);
@@ -177,12 +177,12 @@ $("aCancel").onclick = () => show("addForm", false);
 $("aSave").onclick = async () => {
   const username = $("aUser").value.trim();
   if (!username) return;
-  const out = await send({ type: "addAccount", task: ctx.task, domain: ctx.host || "", username,
+  const out = await send({ type: "addAccount", program: ctx.program, domain: ctx.host || "", username,
     password: $("aPass").value, note: $("aRole").value.trim() });
   if (!out.ok) { $("error").textContent = out.error; return; }
   $("aUser").value = $("aPass").value = $("aRole").value = "";
   show("addForm", false);
-  loadContext(ctx.task);
+  loadContext(ctx.program);
 };
 
 (async () => {

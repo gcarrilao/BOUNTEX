@@ -5,11 +5,12 @@
 // redirect, PKCE, launchWebAuthFlow on the consent page (which reuses the
 // console session), and refresh tokens. No URL+token pasting.
 //
-// Recording: one tab through chrome.debugger (Network domain), for one task,
-// optionally as one of the task's test accounts. Text exchanges go to
+// Recording: one tab through chrome.debugger (Network domain), for one
+// program, optionally as one of the program's test accounts. Text exchanges go to
 // POST /api/traffic/ingest in the background, every FLUSH_MS or FLUSH_AT
 // entries, with the account id: the server turns the in-scope session
-// (Authorization / Cookie / Set-Cookie) into the identity linked to it.
+// (Authorization / Cookie / Set-Cookie) into the program session linked to it,
+// which every task launched from the program uses.
 //
 // MV3 kills this worker after ~30 s idle. Everything that must survive lives
 // in chrome.storage: the connection (local), the recording and the unsent
@@ -25,7 +26,7 @@ const SKIP_MIME = ["image/", "font/", "audio/", "video/", "application/octet-str
 const DEFAULT_SERVERS = ["http://localhost:8787", "http://127.0.0.1:8787"];
 
 let conn = null; // {server, clientId, redirect, access, refresh, exp}
-let rec = null; // {tabId, task, taskName, credentialId, account, ingested, failed, lastError, identity, startedAt}
+let rec = null; // {tabId, program, programName, credentialId, account, ingested, failed, lastError, identity, startedAt}
 let queue = [];
 const inflight = new Map(); // debugger requestId -> partial request (lost on worker death: acceptable)
 let flushTimer = null;
@@ -193,7 +194,7 @@ function badge() {
   chrome.action.setBadgeBackgroundColor({ color: rec.lastError ? "#b91c1c" : "#c2410c" });
 }
 
-async function startRecording({ tabId, task, taskName, credentialId, account }) {
+async function startRecording({ tabId, program, programName, credentialId, account }) {
   if (!conn) return { ok: false, error: "Conectá BOUNTEX primero." };
   if (rec) await endRecording(true);
   try {
@@ -202,13 +203,13 @@ async function startRecording({ tabId, task, taskName, credentialId, account }) 
     if (!/already attached/i.test(e.message || "")) return { ok: false, error: "no pude grabar esta pestaña: " + e.message };
   }
   await chrome.debugger.sendCommand({ tabId }, "Network.enable", {});
-  rec = { tabId, task: task || "", taskName: taskName || "", credentialId: credentialId || 0, account: account || "",
+  rec = { tabId, program: program || "", programName: programName || "", credentialId: credentialId || 0, account: account || "",
     ingested: 0, failed: 0, lastError: "", identity: null, startedAt: Date.now() };
   queue = [];
   inflight.clear();
   if (credentialId) {
     const { lastAccount = {} } = await chrome.storage.local.get("lastAccount");
-    lastAccount[`${conn.server}|${task}`] = { credentialId, account, at: Date.now() };
+    lastAccount[`${conn.server}|p${program}`] = { credentialId, account, at: Date.now() };
     await chrome.storage.local.set({ lastAccount });
   }
   await persist();
@@ -249,7 +250,7 @@ async function flush(all) {
       try {
         const out = await api("/api/traffic/ingest", {
           method: "POST",
-          body: JSON.stringify({ exchanges: batch, task: rec.task || undefined, credential_id: rec.credentialId || undefined }),
+          body: JSON.stringify({ exchanges: batch, program: rec.program || undefined, credential_id: rec.credentialId || undefined }),
         });
         queue.splice(0, batch.length);
         rec.ingested += out.ingested || 0;
@@ -391,12 +392,12 @@ chrome.alarms.onAlarm.addListener(async (a) => {
 
 // ---------- popup API ----------
 
-async function context(tab, task) {
+async function context(tab, program) {
   const q = new URLSearchParams({ url: tab && tab.url ? tab.url : "" });
-  if (task) q.set("task", task);
+  if (program) q.set("program", program);
   const out = await api("/api/ext/context?" + q.toString());
   const { lastAccount = {} } = await chrome.storage.local.get("lastAccount");
-  out.lastAccount = out.task ? lastAccount[`${conn.server}|${out.task}`] || null : null;
+  out.lastAccount = out.program ? lastAccount[`${conn.server}|p${out.program}`] || null : null;
   return out;
 }
 
@@ -417,9 +418,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
           await disconnect();
           return reply({ ok: true });
         case "context":
-          return reply({ ok: true, ...(await context(msg.tab, msg.task)) });
+          return reply({ ok: true, ...(await context(msg.tab, msg.program)) });
         case "addAccount": {
-          const c = await api(`/api/tasks/${encodeURIComponent(msg.task)}/credentials`, {
+          const c = await api(`/api/programs/${encodeURIComponent(msg.program)}/credentials`, {
             method: "POST", body: JSON.stringify({ domain: msg.domain, username: msg.username, password: msg.password, note: msg.note }),
           });
           return reply({ ok: true, account: c });

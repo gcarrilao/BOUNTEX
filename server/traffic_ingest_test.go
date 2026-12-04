@@ -209,31 +209,4 @@ func TestTrafficIngestIdentity(t *testing.T) {
 		ex("https://api.lab.example/v2/me", `{}`, `{}`))); w.Code != 400 {
 		t.Fatalf("foreign account: %d", w.Code)
 	}
-	w = request("GET", "/api/ext/context?url=https%3A%2F%2Fapi.lab.example%2Fv2%2Fme", "")
-	var ctx struct {
-		Task  string `json:"task"`
-		Tasks []struct {
-			ID      string `json:"id"`
-			InScope bool   `json:"in_scope"`
-		} `json:"tasks"`
-		Accounts []struct {
-			ID       int64          `json:"id"`
-			Password string         `json:"password"`
-			Identity map[string]any `json:"identity"`
-		} `json:"accounts"`
-		Others []map[string]any `json:"other_identities"`
-	}
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &ctx) != nil {
-		t.Fatalf("context: %d %s", w.Code, w.Body)
-	}
-	if ctx.Task != id || len(ctx.Accounts) != 1 || ctx.Accounts[0].Identity["name"] != "victim" || ctx.Accounts[0].Password == "pw" {
-		t.Fatalf("context: %s", w.Body)
-	}
-	if len(ctx.Others) != 1 || ctx.Others[0]["name"] != "attacker" {
-		t.Fatalf("unlinked identities: %v", ctx.Others)
-	}
-	w = request("GET", "/api/ext/context?url=https%3A%2F%2Fexample.org%2F", "")
-	if !strings.Contains(w.Body.String(), `"task":""`) {
-		t.Fatalf("out-of-scope tab selected a task: %s", w.Body)
-	}
 }

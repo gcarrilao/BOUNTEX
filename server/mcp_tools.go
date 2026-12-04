@@ -512,8 +512,8 @@ func (s *Server) mcpTools() []mcpTool {
 		},
 		{
 			Name:        "traffic_search",
-			Description: "Search captured HTTP traffic. Filters: task_id (exchanges sent by that task's sandboxed workers), host, path (template substring), method, status (404 or 4xx), q (text), body (full-text in bodies).",
-			Schema: mcpObj(map[string]any{"task_id": sProp("string", "only this task's worker traffic"), "host": sProp("string", "host substring"), "path": sProp("string", "path substring"),
+			Description: "Search captured HTTP traffic. Filters: task_id (exchanges sent by that task's sandboxed workers; program:<id> = what the operator recorded for that program with the extension), host, path (template substring), method, status (404 or 4xx), q (text), body (full-text in bodies).",
+			Schema: mcpObj(map[string]any{"task_id": sProp("string", "only this task's worker traffic, or program:<id> for a program's recorded traffic"), "host": sProp("string", "host substring"), "path": sProp("string", "path substring"),
 				"method": sProp("string", "HTTP method"), "status": sProp("string", "e.g. 200 or 4xx"), "q": sProp("string", "text"),
 				"body": sProp("string", "full-text in bodies"), "page": sProp("integer", "0-based page"), "size": sProp("integer", "page size (default 50)")}),
 			Call: func(ctx context.Context, api mcpAPI, args map[string]any) (any, error) {
@@ -551,7 +551,7 @@ func (s *Server) mcpTools() []mcpTool {
 		},
 		{
 			Name:        "company_create",
-			Description: "Create a company (a program) with its scope; link it at task_create via company_ids so tasks inherit the scope.",
+			Description: "Create a company (a program / engagement) with its in-scope assets. Then configure it with program_update (out of scope, rules, headers) and program_account_add, and launch tasks from it with program_task_create.",
 			Schema:      mcpObj(map[string]any{"name": sProp("string", "company / program name"), "scope": strArr("scope entries, e.g. target.com, *.target.com, 172.21.0.2/32")}, "name"),
 			Call: func(ctx context.Context, api mcpAPI, args map[string]any) (any, error) {
 				body := map[string]any{"name": argStr(args, "name")}
@@ -559,6 +559,109 @@ func (s *Server) mcpTools() []mcpTool {
 					body["scope"] = v
 				}
 				return mcpCall(ctx, api, http.MethodPost, "/api/companies", nil, body)
+			},
+		},
+		{
+			Name:        "program_get",
+			Description: "Read a program (a company): in-scope and out-of-scope assets, rules (out-of-scope vulnerability classes, program rules, required headers, notes), test accounts with the state of their recorded sessions, and its live tasks.",
+			Schema:      mcpObj(map[string]any{"id": sProp("integer", "program (company) id")}, "id"),
+			Call: func(ctx context.Context, api mcpAPI, args map[string]any) (any, error) {
+				id, err := argID(args, "id")
+				if err != nil {
+					return nil, err
+				}
+				return mcpCall(ctx, api, http.MethodGet, "/api/programs/"+url.PathEscape(id), nil, nil)
+			},
+		},
+		{
+			Name: "program_update",
+			Description: "Configure a program so every task launched from it inherits it. out_of_scope adds excluded assets (hosts; the egress blocks them, the most specific scope entry wins). " +
+				"oos_vulns / rules / headers / notes REPLACE the current values when given (read program_get first and send the full list): oos_vulns are vulnerability classes the program does not accept, rules are program rules, headers are added by the recording proxy to every in-scope request (e.g. X-HackerOne-Research: <user>), notes are context for the agents. Live tasks of the program get the new rules.",
+			Schema: mcpObj(map[string]any{
+				"id":           sProp("integer", "program (company) id"),
+				"out_of_scope": strArr("out-of-scope assets to add, e.g. info.target.com, *.legacy.target.com"),
+				"oos_vulns":    strArr("vulnerability classes the program does not accept"),
+				"rules":        strArr("program rules, e.g. do not complete payments; max 5 req/s"),
+				"headers":      map[string]any{"type": "object", "description": "header name -> value required on every request", "additionalProperties": map[string]any{"type": "string"}},
+				"notes":        sProp("string", "context for the agents: what the app is, roles, how to sign up"),
+			}, "id"),
+			Call: func(ctx context.Context, api mcpAPI, args map[string]any) (any, error) {
+				id, err := argID(args, "id")
+				if err != nil {
+					return nil, err
+				}
+				base := "/api/programs/" + url.PathEscape(id)
+				out := map[string]any{}
+				if v, ok := args["out_of_scope"]; ok {
+					res, err := mcpCall(ctx, api, http.MethodPost, base+"/exclusions", nil, map[string]any{"entries": v})
+					if err != nil {
+						return nil, err
+					}
+					out["out_of_scope"] = res
+				}
+				_, hasV := args["oos_vulns"]
+				_, hasR := args["rules"]
+				_, hasH := args["headers"]
+				_, hasN := args["notes"]
+				if hasV || hasR || hasH || hasN {
+					cur := asMap(nil)
+					if got, err := mcpCall(ctx, api, http.MethodGet, base, nil, nil); err == nil {
+						cur = asMap(asMap(got)["rules"])
+					}
+					rules := map[string]any{"oos_vulns": cur["oos_vulns"], "rules": cur["rules"], "headers": cur["headers"], "notes": cur["notes"]}
+					for _, k := range []string{"oos_vulns", "rules", "headers", "notes"} {
+						if v, ok := args[k]; ok {
+							rules[k] = v
+						}
+					}
+					res, err := mcpCall(ctx, api, http.MethodPut, base+"/rules", nil, rules)
+					if err != nil {
+						return nil, err
+					}
+					out["rules"] = res
+				}
+				return out, nil
+			},
+		},
+		{
+			Name:        "program_account_add",
+			Description: "Add (or update) a program test account; every live and future task of the program gets it. An empty password means the agents register the account themselves.",
+			Schema: mcpObj(map[string]any{
+				"id":       sProp("integer", "program (company) id"),
+				"domain":   sProp("string", "site the account belongs to"),
+				"username": sProp("string", "email or username"),
+				"password": sProp("string", "password (empty = the agent registers it)"),
+				"note":     sProp("string", "role, e.g. attacker / victim / admin"),
+			}, "id", "domain", "username"),
+			Call: func(ctx context.Context, api mcpAPI, args map[string]any) (any, error) {
+				id, err := argID(args, "id")
+				if err != nil {
+					return nil, err
+				}
+				return mcpCall(ctx, api, http.MethodPost, "/api/programs/"+url.PathEscape(id)+"/credentials", nil, map[string]any{
+					"domain": argStr(args, "domain"), "username": argStr(args, "username"), "password": argStr(args, "password"), "note": argStr(args, "note")})
+			},
+		},
+		{
+			Name:        "program_task_create",
+			Description: "Launch a task from a program: it gets the program's scope (in and out), rules, headers, test accounts and recorded sessions; goal is the prompt for this run. Launch as many as wanted with different goals.",
+			Schema: mcpObj(map[string]any{
+				"id":                sProp("integer", "program (company) id"),
+				"goal":              sProp("string", "what this task should do (the prompt)"),
+				"name":              sProp("string", "short task name"),
+				"description":       sProp("string", "optional background; default names the program and its scope"),
+				"post_exploitation": sProp("boolean", "allow escalating confirmed vulns; default false"),
+			}, "id", "goal"),
+			Call: func(ctx context.Context, api mcpAPI, args map[string]any) (any, error) {
+				id, err := argID(args, "id")
+				if err != nil {
+					return nil, err
+				}
+				body := map[string]any{"goal": argStr(args, "goal"), "name": argStr(args, "name"), "description": argStr(args, "description")}
+				if v, ok := argBool(args, "post_exploitation"); ok {
+					body["post_exploitation"] = v
+				}
+				return mcpCall(ctx, api, http.MethodPost, "/api/programs/"+url.PathEscape(id)+"/tasks", nil, body)
 			},
 		},
 	}

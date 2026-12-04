@@ -48,9 +48,11 @@ var BuildVersion = "dev"
 // Server exposes the ARTEX backend over a JSON HTTP API for the shadcn/ui
 // frontend.
 type Server struct {
-	m      *Manager
-	engine *Engine
-	ctx    context.Context
+	// progHeaders caches the headers each task's programs require (programs.go).
+	progHeaders programHeaderCache
+	m           *Manager
+	engine      *Engine
+	ctx         context.Context
 
 	// mcpAPIHandler is the authenticated /api handler that MCP tool calls are
 	// replayed into (set in Handler; see mcp.go).
@@ -372,6 +374,10 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		log.Printf("[engine] no LLM provider configured — engine idle until set via /api/llm or env")
 	}
 	s.initTaskArchiveStore()
+	// Headers a task's program requires go on every recorded in-scope request.
+	if tr := s.m.Traffic(); tr != nil {
+		tr.SetHeaderInjector(s.programHeadersFor)
+	}
 	// The operator mailbox the agents read verification mails from.
 	agent.SetMailboxConfig(mailbox.ConfigFromEnv())
 	// Startup env readers have now run (NewManager for the DSN, the LLM provider
@@ -938,6 +944,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/companies/{id}", s.getCompany)
 	mux.HandleFunc("DELETE /api/companies/{id}", s.deleteCompany)
 	mux.HandleFunc("POST /api/companies/{id}/scope", s.addCompanyScope)
+	// Programs: a company as what tasks are launched from (programs.go).
+	mux.HandleFunc("GET /api/programs/{id}", s.getProgram)
+	mux.HandleFunc("PUT /api/programs/{id}/rules", s.putProgramRules)
+	mux.HandleFunc("POST /api/programs/{id}/exclusions", s.addProgramExclusions)
+	mux.HandleFunc("DELETE /api/programs/{id}/exclusions/{eid}", s.deleteProgramExclusion)
+	mux.HandleFunc("POST /api/programs/{id}/credentials", s.addProgramCredential)
+	mux.HandleFunc("DELETE /api/programs/{id}/credentials/{cid}", s.deleteProgramCredential)
+	mux.HandleFunc("POST /api/programs/{id}/tasks", s.launchProgramTask)
 	mux.HandleFunc("POST /api/companies/reattribute", s.reattribute)
 
 	mux.HandleFunc("GET /api/exploration/frontier", s.frontier)
@@ -1996,6 +2010,9 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	// A task launched from programs inherits their rules, accounts and sessions
+	// before its first planner round reads them.
+	s.inheritPrograms(t, req.CompanyIDs)
 	// Shared post-create flow (seed + seed intent + background goal decomposition + engine.Run), reusing the same launchTask as spawn_task.
 	// launchTask is async internally and never blocks the UI — goal decomposition visibly proceeds in the background.
 	s.launchTask(t, req.Description+" "+req.Goal, req.SeedFirstIntent != nil && *req.SeedFirstIntent)

@@ -127,8 +127,14 @@ func (l *EgressLogger) Log(e EgressLogEntry) {
 const egressScopeHint = " (approve target in Task Scope; target-gate approval only clears the tool gate and does not widen worker egress)"
 
 type EgressPolicy struct {
-	TaskID   string
-	Domains  []string
+	TaskID  string
+	Domains []string
+	// Excluded are out-of-scope domain suffixes, passed in the domain list
+	// with a "!" prefix ("!info.example.com"). The most specific entry wins:
+	// an exclusion as long as or longer than the in-scope suffix that matched
+	// blocks the host, so "!example.com" does not block an explicitly
+	// in-scope "www.example.com".
+	Excluded []string
 	CIDRs    []netip.Prefix
 	Resolver func(ctx context.Context, host string) ([]netip.Addr, error)
 	Dialer   func(ctx context.Context, network, addr string) (net.Conn, error)
@@ -143,10 +149,16 @@ func NewEgressPolicy(taskID string, domains, cidrs []string, logger *EgressLogge
 	}
 	for _, d := range domains {
 		d = strings.ToLower(strings.TrimSpace(d))
+		excluded := strings.HasPrefix(d, "!")
+		d = strings.TrimPrefix(d, "!")
 		d = strings.TrimPrefix(d, "*.")
 		d = strings.TrimPrefix(d, ".")
 		d = strings.TrimSuffix(d, ".")
-		if d != "" {
+		switch {
+		case d == "":
+		case excluded:
+			p.Excluded = append(p.Excluded, d)
+		default:
 			p.Domains = append(p.Domains, d)
 		}
 	}
@@ -200,12 +212,20 @@ func (p *EgressPolicy) domainAllowed(host string) bool {
 	if h == "" {
 		return false
 	}
-	for _, suffix := range p.Domains {
-		if h == suffix || strings.HasSuffix(h, "."+suffix) {
-			return true
+	in, out := longestSuffix(h, p.Domains), longestSuffix(h, p.Excluded)
+	return in > 0 && in > out
+}
+
+// longestSuffix is the length of the longest entry of suffixes that h equals
+// or is a subdomain of, 0 when none matches.
+func longestSuffix(h string, suffixes []string) int {
+	best := 0
+	for _, suffix := range suffixes {
+		if (h == suffix || strings.HasSuffix(h, "."+suffix)) && len(suffix) > best {
+			best = len(suffix)
 		}
 	}
-	return false
+	return best
 }
 
 func (p *EgressPolicy) ipInScopeCIDR(addr netip.Addr) bool {
@@ -267,6 +287,9 @@ func (p *EgressPolicy) ResolveAndCheck(ctx context.Context, host string) (netip.
 	}
 
 	// Domain target: must match ARTEX_SCOPE_DOMAINS.
+	if longestSuffix(h, p.Excluded) > 0 && !p.domainAllowed(h) {
+		return netip.Addr{}, fmt.Errorf("egress denied: %q is OUT OF SCOPE for this program (listed as an excluded asset): do not test it", h)
+	}
 	if !p.domainAllowed(h) {
 		return netip.Addr{}, fmt.Errorf("egress denied: domain %q is not in task scope%s", h, egressScopeHint)
 	}

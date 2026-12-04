@@ -416,6 +416,59 @@ export interface Company {
   scope?: ScopeRow[];
 }
 
+// ---- Programs (a company as what tasks are launched from; server/programs.go) ----
+// A session recorded for a program (BOUNTEX Capture extension). auth is the
+// credential kind the session carries; expires_at is the earliest JWT exp.
+export interface ProgramIdentity {
+  name: string;
+  host: string;
+  auth: "cookie" | "bearer" | "authorization" | "none" | string;
+  live: boolean;
+  source: string;
+  updated_at: string;
+  expires_at?: string;
+}
+
+// A program test account; password is masked ("" when none was stored).
+export interface ProgramAccount {
+  id: number;
+  domain: string;
+  username: string;
+  password: string;
+  note: string;
+  identity?: ProgramIdentity;
+}
+
+export interface ProgramExclusion {
+  id: number;
+  raw: string;
+  domain: string;
+  reason?: string;
+}
+
+export interface ProgramRules {
+  oos_vulns: string[];
+  rules: string[];
+  headers: Record<string, string>;
+  notes: string;
+}
+
+export interface ProgramTask {
+  id: string;
+  name: string;
+  status: string;
+}
+
+export interface ProgramDetail {
+  company: { id: number; name: string };
+  scope: ScopeRow[];
+  exclusions: ProgramExclusion[];
+  rules: ProgramRules;
+  accounts: ProgramAccount[];
+  other_identities: ProgramIdentity[];
+  tasks: ProgramTask[];
+}
+
 // ---- Exploration graph (per task) ----
 export type ExploreKind = "task" | "begin" | "goal" | "intent" | "fact" | "finding" | "hint" | "digest";
 export type GoalState = "open" | "met" | "abandoned";

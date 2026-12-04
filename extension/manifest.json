@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "BOUNTEX Capture",
-  "version": "2.0.0",
-  "description": "Record your browsing into BOUNTEX as a task's test account: the traffic becomes evidence and your logged-in session becomes the agents' identity.",
+  "version": "2.1.0",
+  "description": "Record your browsing into a BOUNTEX program as one of its test accounts: the traffic becomes evidence and your session is used by every task of the program.",
   "permissions": ["debugger", "storage", "tabs", "identity", "alarms"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js" },

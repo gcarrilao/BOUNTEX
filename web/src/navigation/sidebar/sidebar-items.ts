@@ -4,6 +4,7 @@ import {
   BellRing,
   Bot,
   Brain,
+  BriefcaseBusiness,
   Bug,
   ClipboardList,
   FolderOpen,
@@ -72,6 +73,7 @@ export const sidebarItems: NavGroup[] = [
     items: [
       { id: "dashboard", title: t("Dashboard"), url: "/dashboard", icon: LayoutDashboard },
       { id: "chat", title: t("Chat"), url: "/chat", icon: MessageSquare },
+      { id: "programs", title: t("Programs"), url: "/function/programs", icon: BriefcaseBusiness },
       { id: "tasks", title: t("Tasks"), url: "/function/tasks", icon: Target },
       { id: "findings", title: t("Findings"), url: "/function/findings", icon: Bug },
       { id: "traffic", title: t("Traffic"), url: "/function/traffic", icon: Activity },

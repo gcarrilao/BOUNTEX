@@ -282,7 +282,9 @@ type Traffic struct {
 	// deleteAsk asks the operator about a DELETE a task did not earn, and owned
 	// holds the ids each task created (delete_gate.go).
 	deleteAsk atomic.Pointer[DeleteAsk]
-	owned     sync.Map // task id -> *ownedSet
+	// headerInject adds the headers a task's program requires (program_headers.go).
+	headerInject atomic.Pointer[HeaderInjector]
+	owned        sync.Map // task id -> *ownedSet
 	// rewriteRules is the compiled snapshot of the rewrite rules, replaced as a
 	// whole by SetRewriteRules and applied by the sink (rewrite_flow.go).
 	rewriteRules atomic.Pointer[rewrite.Set]

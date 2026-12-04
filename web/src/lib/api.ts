@@ -21,6 +21,7 @@ import type {
   Audit,
   BatchCategoryItem,
   BatchControlItem,
+  BrowserPoolItem,
   ChatAttachment,
   ChatBridge,
   ChatBridgeIdentity,
@@ -74,6 +75,9 @@ import type {
   NotificationDelivery,
   NotificationFilter,
   NotificationMeta,
+  ProgramAccount,
+  ProgramDetail,
+  ProgramRules,
   PromptVar,
   PromptVersion,
   SessionTokenUsage,
@@ -81,7 +85,6 @@ import type {
   Severity,
   SharedBrowserAction,
   SharedBrowserInput,
-  BrowserPoolItem,
   SharedBrowserStatus,
   SkillCall,
   SkillItem,
@@ -645,6 +648,34 @@ export const api = {
       method: "DELETE",
       body: JSON.stringify({ delete_assets: deleteAssets }),
     }),
+
+  // ---- programs (a company as what tasks are launched from) ----
+  program: (id: number) =>
+    get<ProgramDetail>(`/programs/${id}`).then((r) => ({
+      ...r,
+      scope: arr(r.scope),
+      exclusions: arr(r.exclusions),
+      rules: {
+        oos_vulns: arr(r.rules?.oos_vulns),
+        rules: arr(r.rules?.rules),
+        headers: r.rules?.headers ?? {},
+        notes: r.rules?.notes ?? "",
+      },
+      accounts: arr(r.accounts),
+      other_identities: arr(r.other_identities),
+      tasks: arr(r.tasks),
+    })),
+  setProgramRules: (id: number, rules: ProgramRules) => put<ProgramRules>(`/programs/${id}/rules`, rules),
+  addProgramExclusions: (id: number, entries: string[], reason = "") =>
+    post<{ added: number; not_a_host: string[] | null }>(`/programs/${id}/exclusions`, { entries, reason }).then(
+      (r) => ({ added: r.added, not_a_host: arr(r.not_a_host) }),
+    ),
+  deleteProgramExclusion: (id: number, eid: number) => del<{ ok: boolean }>(`/programs/${id}/exclusions/${eid}`),
+  addProgramCredential: (id: number, input: { domain: string; username: string; password: string; note: string }) =>
+    post<ProgramAccount>(`/programs/${id}/credentials`, input),
+  deleteProgramCredential: (id: number, cid: number) => del<{ ok: boolean }>(`/programs/${id}/credentials/${cid}`),
+  launchProgramTask: (id: number, input: { name: string; goal: string; post_exploitation?: boolean }) =>
+    post<Task>(`/programs/${id}/tasks`, input),
 
   // ---- exploration (per task) ----
   frontier: (task?: string) => get<TaskNode[]>(`/exploration/frontier${tq(task)}`).then(arr),

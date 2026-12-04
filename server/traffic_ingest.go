@@ -40,7 +40,11 @@ func (s *Server) ingestTraffic(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Exchanges []traffic.ExternalExchange `json:"exchanges"`
 		Task      string                     `json:"task"`
-		Identity  string                     `json:"identity"`
+		// Program records for a program instead of one task: the exchanges
+		// are attributed to it and the session becomes the program's, pushed
+		// to every live task launched from it.
+		Program  string `json:"program"`
+		Identity string `json:"identity"`
 		// CredentialID names the test account the operator is logged in as;
 		// it wins over Identity and links the identity to that account.
 		CredentialID int64 `json:"credential_id"`
@@ -58,6 +62,10 @@ func (s *Server) ingestTraffic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Task, req.Identity = strings.TrimSpace(req.Task), strings.TrimSpace(req.Identity)
+	if strings.TrimSpace(req.Program) != "" {
+		s.ingestForProgram(w, tr, req.Program, req.CredentialID, req.Exchanges)
+		return
+	}
 	if (req.Identity != "" || req.CredentialID != 0) && req.Task == "" {
 		writeErr(w, 400, "identity needs a task")
 		return
@@ -96,6 +104,47 @@ func (s *Server) ingestTraffic(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"ingested": ingested, "failed": failed}
 	if t != nil && req.Identity != "" {
 		res, err := s.identityFromIngest(t, req.Identity, credID, req.Exchanges)
+		if err != nil {
+			out["identity_error"] = err.Error()
+		} else if res != nil {
+			out["identity"] = res
+		}
+	}
+	writeJSON(w, 200, out)
+}
+
+// ingestForProgram is the program side of ingestTraffic.
+func (s *Server) ingestForProgram(w http.ResponseWriter, tr *traffic.Traffic, program string, credID int64, exs []traffic.ExternalExchange) {
+	cid, ok := trimProgram(program)
+	if !ok {
+		writeErr(w, 400, "invalid program id")
+		return
+	}
+	if c, err := s.companyStore().GetCompany(cid); err != nil || c == nil {
+		writeErr(w, 404, "program "+program+" not found")
+		return
+	}
+	if credID != 0 {
+		if _, err := s.programIdentityName(cid, credID); err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+	}
+	ingested, failed := 0, 0
+	for i := range exs {
+		e := &exs[i]
+		e.RequestBody = truncateBody(e.RequestBody)
+		e.ResponseBody = truncateBody(e.ResponseBody)
+		e.TaskID = programOwner(cid)
+		if err := tr.RecordExternal(*e); err != nil {
+			failed++
+			continue
+		}
+		ingested++
+	}
+	out := map[string]any{"ingested": ingested, "failed": failed}
+	if credID != 0 {
+		res, err := s.programIdentityFromIngest(cid, credID, exs)
 		if err != nil {
 			out["identity_error"] = err.Error()
 		} else if res != nil {

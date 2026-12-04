@@ -207,6 +207,28 @@ worker remains confined to the intent it claimed.
 
 ## Features
 
+### Programs: configure once, launch many tasks
+
+A **program** (Function → Programs; a company in the API) is a bug bounty program or a pentest
+engagement. It holds everything its tasks need, so launching a task is one prompt:
+
+- **In scope** and **out of scope** assets. Out-of-scope hosts are blocked by every task's egress,
+  even under an in-scope wildcard; the most specific entry wins (excluding `*.example.com` does not
+  block an explicitly in-scope `www.example.com`).
+- **Rules**: vulnerability classes the program does not accept, program rules ("do not complete
+  payments"), and notes for the agents. Each task gets them as constraints, which the planner and
+  workers read every round, and rule changes reach the program's live tasks.
+- **Required headers** (`X-HackerOne-Research: <user>`, `X-Bug-Bounty: ...`): the recording proxy adds
+  them to every in-scope request of the program's tasks while traffic capture is on.
+- **Test accounts** and the **sessions** recorded for them with the browser extension: the extension
+  records for a program, and every task launched from it (and every live one) gets the accounts as
+  task credentials and the sessions as identities. Recorded traffic is attributed to `program:<id>`.
+
+**New task** on the program page (or `POST /api/programs/{id}/tasks`, or the MCP tool
+`program_task_create`) launches a task with its own goal; launch as many as you like with different
+goals. The MCP tools `program_get`, `program_update` and `program_account_add` configure a program
+from Claude Code.
+
 ### Evidence, not chat logs
 
 - **Recording MITM proxy** (`:8788`) with a generated CA: every Bash/HTTP tool call is traced, and
@@ -221,13 +243,13 @@ worker remains confined to the intent it claimed.
   - **Connect** once: the extension finds a local instance on `localhost:8787` by itself (type the
     URL of a remote one) and opens BOUNTEX's OAuth consent page, the same one the MCP uses. If you are
     logged in to the console you only approve. Tokens refresh by themselves for 30 days;
-  - Open the popup on the target: the task whose scope holds the tab's host is already selected
-    (✓ marks in-scope tasks), and its **test accounts** are listed with the state of each one's
-    identity (bearer or cookie, last update, JWT expiry);
+  - Open the popup on the target: the program whose scope holds the tab's host is already selected
+    (✓ marks in-scope programs), and its **test accounts** are listed with the state of each one's
+    session (bearer or cookie, last update, JWT expiry);
   - Press **Grabar** (record) next to the account you are logging in as, and log in. Your in-scope
-    session (`Authorization`, `Cookie`, `Set-Cookie`) becomes the identity linked to that account
-    (named after its role note, such as `attacker`), ready for `authz_matrix` and the `identity_*`
-    tools. A request with `Authorization` wins over cookie-only page loads, and cookies merge across
+    session (`Authorization`, `Cookie`, `Set-Cookie`) becomes the program session linked to that
+    account (named after its role note, such as `attacker`), and every task of the program gets it as
+    an identity, ready for `authz_matrix` and the `identity_*` tools. A request with `Authorization` wins over cookie-only page loads, and cookies merge across
     batches. A missing account can be added from the popup. **Grabar sin cuenta** records traffic
     only;
   - Exchanges are sent in the background every 2 s or 10 requests, with retries, and the queue
