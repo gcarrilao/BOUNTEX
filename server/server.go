@@ -50,9 +50,11 @@ var BuildVersion = "dev"
 type Server struct {
 	// progHeaders caches the headers each task's programs require (programs.go).
 	progHeaders programHeaderCache
-	m           *Manager
-	engine      *Engine
-	ctx         context.Context
+	// sessions keeps identity sessions alive from Set-Cookie (session_refresh.go).
+	sessions *sessionRefresher
+	m        *Manager
+	engine   *Engine
+	ctx      context.Context
 
 	// mcpAPIHandler is the authenticated /api handler that MCP tool calls are
 	// replayed into (set in Handler; see mcp.go).
@@ -382,6 +384,10 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		// X-Bountex-Identity: a command sends a request as one of its task's
 		// identities without handling the session itself.
 		tr.SetIdentityResolver(s.identityHeadersFor)
+		// Set-Cookie answered to identity requests keeps those sessions alive.
+		s.sessions = newSessionRefresher()
+		tr.SetSessionRefresher(s.sessions.note)
+		go s.runSessionRefresh(s.ctx)
 	}
 	// The operator mailbox the agents read verification mails from.
 	agent.SetMailboxConfig(mailbox.ConfigFromEnv())

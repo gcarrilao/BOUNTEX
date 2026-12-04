@@ -30,6 +30,11 @@ func (s *Server) identityHeadersFor(task, host, name string) ([]traffic.ReplayHe
 	if !sameSite(host, idHost) {
 		return nil, fmt.Errorf("identity %q is a session for %s, and %s is another site", name, idHost, host)
 	}
+	if s.sessions != nil {
+		if at, ended := s.sessions.expiredAt(task, name, id.UpdatedAt); ended {
+			return nil, sessionEndedError(name, at)
+		}
+	}
 	headers := identpkg.PartHeaders(id.Parts)
 	if len(headers) == 0 {
 		return nil, fmt.Errorf("identity %q has no session (cookies, token or headers) recorded yet", name)

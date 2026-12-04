@@ -508,6 +508,7 @@ func (s *sink) Response(f *mproxy.Flow) {
 		return
 	}
 	s.t.noteCreated(f)
+	s.t.noteSessionCookies(f)
 	if v, bypassed := s.bypass.LoadAndDelete(keyOf(f)); bypassed {
 		id := s.t.recordFlow(f)
 		if nonce, ok := v.(string); ok {

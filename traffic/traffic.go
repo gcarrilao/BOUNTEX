@@ -286,6 +286,8 @@ type Traffic struct {
 	headerInject atomic.Pointer[HeaderInjector]
 	// identityResolve turns X-Bountex-Identity into a session (identity_inject.go).
 	identityResolve atomic.Pointer[IdentityResolver]
+	// sessionRefresh gets the Set-Cookie headers answered to identity requests.
+	sessionRefresh atomic.Pointer[SessionRefresher]
 	// actors holds, per in-flight flow, the identity injectIdentity sent it as,
 	// until the exchange is recorded (flowActor).
 	actors sync.Map
