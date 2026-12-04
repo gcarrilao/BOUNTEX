@@ -32,6 +32,7 @@ import (
 	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/artex/llmpool"
 	"github.com/Autumn-27/artex/llmrec"
+	"github.com/Autumn-27/artex/mailbox"
 	"github.com/Autumn-27/artex/report"
 	"github.com/Autumn-27/artex/traffic"
 	"github.com/Autumn-27/norma/llm"
@@ -371,6 +372,8 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		log.Printf("[engine] no LLM provider configured — engine idle until set via /api/llm or env")
 	}
 	s.initTaskArchiveStore()
+	// The operator mailbox the agents read verification mails from.
+	agent.SetMailboxConfig(mailbox.ConfigFromEnv())
 	// Startup env readers have now run (NewManager for the DSN, the LLM provider
 	// and archive store for their credentials). Drop the secrets before anything
 	// below can spawn a child process:

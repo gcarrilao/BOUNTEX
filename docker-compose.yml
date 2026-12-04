@@ -70,6 +70,13 @@ services:
       # Optional: key for secrets at rest; empty = keys/secret.key (generated at first start).
       ARTEX_SECRET_KEY: ${ARTEX_SECRET_KEY:-}
       ARTEX_TRUSTED_PROXIES: ${ARTEX_TRUSTED_PROXIES:-}
+      # Operator mailbox (IMAP) the agents read verification mails from (mailbox_read).
+      # USER + PASSWORD (an app password) enable it; ALIAS is the address test accounts
+      # are registered with (e.g. you@wearehackerone.com, forwarded to USER).
+      ARTEX_MAILBOX_USER: ${ARTEX_MAILBOX_USER:-}
+      ARTEX_MAILBOX_PASSWORD: ${ARTEX_MAILBOX_PASSWORD:-}
+      ARTEX_MAILBOX_ALIAS: ${ARTEX_MAILBOX_ALIAS:-}
+      ARTEX_MAILBOX_IMAP: ${ARTEX_MAILBOX_IMAP:-}
       # Untrusted-output boundary: on by default (empty = on); ARTEX_UNTRUSTED_BOUNDARY=0 in .env
       # disables it. Cost: about 154 bytes per tool result plus one system note.
       ARTEX_UNTRUSTED_BOUNDARY: ${ARTEX_UNTRUSTED_BOUNDARY:-}

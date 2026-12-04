@@ -730,6 +730,9 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		// Task credentials (#3): reuse user-declared test accounts, record
 		// self-registered ones so they are not forgotten.
 		t.saveTaskCredential(), t.listTaskCredentials(),
+		// Operator mailbox (IMAP): addresses to sign up with and their mail
+		// (verification links, OTP codes), limited to this task's accounts.
+		t.mailboxAddress(), t.mailboxRead(),
 		// Identities (application-context layer): role-bearing sealed accounts for
 		// role-aware testing (BOLA/BFLA). Additive — absent identities nothing changes.
 		t.identitySet(), t.identityList(), t.identityCheck(), t.identityForget(),

@@ -239,6 +239,14 @@ worker remains confined to the intent it claimed.
   - Press **Detener** (stop) when done.
 
   </details>
+- **Operator mailbox for verification mails**: set `ARTEX_MAILBOX_USER`, `ARTEX_MAILBOX_PASSWORD` (a
+  Gmail app password) and `ARTEX_MAILBOX_ALIAS` (the address test accounts are registered with, such as
+  `you@wearehackerone.com`, forwarded to that inbox) in `.env`; `ARTEX_MAILBOX_IMAP` defaults to
+  `imap.gmail.com:993`. Workers get `mailbox_address` (an alias such as `you+t12-victim@wearehackerone.com`
+  to sign up with) and `mailbox_read` (the newest mails to the task's accounts, with candidate OTP codes
+  and links extracted, optionally waiting up to 2 minutes for one to arrive). A task reads only mail sent
+  to its own test accounts or to aliases minted for it, never the rest of the inbox. Without the
+  variables the tools say so and the agent falls back to `ask_operator`.
 - **Opt-in shared browser with live view and take-over** (Function → Browser): disabled by default
   (each agent run launches its own private headless browser). Opt in with `-shared-browser` or
   `ARTEX_SHARED_BROWSER=true` to view the browser live and intervene on CAPTCHAs, email/SMS codes, 2FA,
