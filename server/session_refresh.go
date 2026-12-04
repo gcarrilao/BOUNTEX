@@ -168,7 +168,7 @@ func (s *Server) applySessionUpdate(k sessionKey, u *sessionUpdate) error {
 	held := cookieNames(id.Parts.Cookie)
 	var ended []string
 	for n := range u.cleared {
-		if held[n] {
+		if held[n] && !transientCookie(n) {
 			ended = append(ended, n)
 		}
 	}
@@ -244,6 +244,21 @@ func (s *Server) refreshProgramSession(task, name string, set map[string]string)
 				CredentialID: oid.CredentialID, Source: oid.Source})
 		}
 	}
+}
+
+// transientCookie: cookies a site clears in the normal course of a live
+// session — flash messages, anti-forgery and CSRF tokens, OIDC probes and
+// correlation/nonce cookies, load-balancer pins, analytics. Their deletion
+// does not end the session (ASP.NET clears TempData after every read).
+func transientCookie(name string) bool {
+	n := strings.ToLower(name)
+	for _, p := range []string{"tempdata", "antiforgery", "csrf", "xsrf", "idsrv.probe", "correlation", "nonce",
+		"flash", "returnurl", "awsalb", "arraffinity", "__cf", "_cf", "cf_", "_ga", "_gid", "ajs_", "optimizely", "intercom"} {
+		if strings.Contains(n, p) {
+			return true
+		}
+	}
+	return false
 }
 
 func cookieNames(jar string) map[string]bool {

@@ -49,3 +49,16 @@ func TestCookieStringAndNames(t *testing.T) {
 		t.Errorf("cookieNames = %v", n)
 	}
 }
+
+func TestTransientCookieDoesNotEndSession(t *testing.T) {
+	for _, n := range []string{"TempData", ".AspNetCore.Antiforgery.3Tm", "idsrv.probe.s", "XSRF-TOKEN", "AWSALBCORS", "__cf_bm"} {
+		if !transientCookie(n) {
+			t.Errorf("%s should be transient", n)
+		}
+	}
+	for _, n := range []string{".AspNetCore.Cookies", "ASP.NET_SessionId", "idsrv.session", "rev_session", "auth"} {
+		if transientCookie(n) {
+			t.Errorf("%s is a session cookie", n)
+		}
+	}
+}
