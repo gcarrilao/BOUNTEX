@@ -262,6 +262,8 @@ export interface Asset {
   technologies?: string[];
   auth?: Record<string, unknown>[];
   method?: string;
+  /** Endpoint operation key ("graphql:mutation AddFolder"); empty for an ordinary endpoint. */
+  operation?: string;
   params?: Record<string, unknown>[];
   extra?: Record<string, unknown>;
   last_seen: string;

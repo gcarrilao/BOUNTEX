@@ -24,7 +24,7 @@ import (
 // persistent cursor, so the traffic recorded before it existed is indexed too.
 
 const (
-	opFeedName  = "endpoint-operations"
+	opFeedName  = "endpoint-operations/v2" // v2: operations carry params
 	opFeedBatch = 500
 	opFeedEvery = 5 * time.Second
 )
@@ -172,7 +172,7 @@ func (s *Server) saveOp(op apiop.Op, actor string, sc *opScope, x traffic.FeedEx
 		return
 	}
 	id, err := as.UpsertEndpoint(db.UpsertEndpointReq{
-		URL: opURL(x.URL), Method: x.Method, Operation: op.Name,
+		URL: opURL(x.URL), Method: x.Method, Operation: op.Name, Params: op.Params,
 		TaskID: sc.taskID, CompanyID: sc.companyID,
 	})
 	if err != nil {

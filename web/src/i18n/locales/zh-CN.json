@@ -2841,5 +2841,8 @@
   "role (e.g. admin, member)": "角色（例如 admin、member）",
   "Other recorded sessions": "其他已录制会话",
   "Tasks launched from this program.": "从此项目启动的任务。",
-  "No tasks yet.": "暂无任务。"
+  "No tasks yet.": "暂无任务。",
+  "Seen as": "调用身份",
+  "Not called yet": "尚未调用",
+  "{ok} of {n} requests answered 2xx; last status {status}. From: {owners}": "{n} 个请求中 {ok} 个返回 2xx；最近状态 {status}。来源：{owners}"
 }

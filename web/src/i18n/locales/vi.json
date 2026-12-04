@@ -2841,5 +2841,8 @@
   "role (e.g. admin, member)": "vai trò (ví dụ admin, member)",
   "Other recorded sessions": "Các phiên đã ghi khác",
   "Tasks launched from this program.": "Các tác vụ khởi chạy từ chương trình này.",
-  "No tasks yet.": "Chưa có tác vụ nào."
+  "No tasks yet.": "Chưa có tác vụ nào.",
+  "Seen as": "Đã gọi với",
+  "Not called yet": "Chưa được gọi",
+  "{ok} of {n} requests answered 2xx; last status {status}. From: {owners}": "{ok}/{n} yêu cầu trả về 2xx; trạng thái gần nhất {status}. Từ: {owners}"
 }

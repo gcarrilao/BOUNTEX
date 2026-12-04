@@ -79,11 +79,14 @@ func graphQLOps(doc, operationName string) []Op {
 			if j < len(toks) && toks[j].name != "" {
 				name = toks[j].name
 			}
+			start := j
 			for j < len(toks) && toks[j].punct != '{' {
 				j++
 			}
 			fields, next := rootFields(toks, j)
-			ops = append(ops, graphQLOp(kind, name, fields))
+			op := graphQLOp(kind, name, fields)
+			op.Params = append(variableDefs(toks[start:j]), op.Params...)
+			ops = append(ops, op)
 			i = next
 		case t.name == "fragment":
 			j := i + 1
@@ -111,7 +114,39 @@ func graphQLOp(kind, name string, fields []string) Op {
 		label = "{" + strings.Join(fields, ",") + "}"
 		label = clip(label, 120)
 	}
-	return Op{Kind: KindGraphQL, Type: kind, Name: "graphql:" + kind + " " + label, Fields: fields}
+	var ps []map[string]any
+	for _, f := range fields {
+		ps = append(ps, param("field", f, ""))
+	}
+	return Op{Kind: KindGraphQL, Type: kind, Name: "graphql:" + kind + " " + label, Fields: fields, Params: ps}
+}
+
+// variableDefs reads the variable definitions of an operation header
+// ("($id: ID!, $first: Int = 10)") as variables params with their type.
+func variableDefs(toks []token) []map[string]any {
+	var out []map[string]any
+	for i := 0; i < len(toks); i++ {
+		if toks[i].punct != '$' || i+2 >= len(toks) || toks[i+1].name == "" || toks[i+2].punct != ':' {
+			continue
+		}
+		name := toks[i+1].name
+		var typ strings.Builder
+		j := i + 3
+		for ; j < len(toks); j++ {
+			t := toks[j]
+			if t.punct == '$' || t.punct == ')' || t.punct == '=' || t.punct == '@' {
+				break
+			}
+			if t.name != "" {
+				typ.WriteString(t.name)
+			} else {
+				typ.WriteByte(t.punct)
+			}
+		}
+		out = append(out, param("variables", name, typ.String()))
+		i = j - 1
+	}
+	return out
 }
 
 // rootFields reads the selection set opening at toks[open] (a '{') and returns

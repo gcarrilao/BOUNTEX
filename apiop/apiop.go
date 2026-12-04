@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -44,6 +45,18 @@ type Op struct {
 	Candidate bool `json:"candidate,omitempty"`
 	// Param is the dispatcher parameter name (param ops).
 	Param string `json:"param,omitempty"`
+	// Params are the operation's inputs, in the shape endpoint assets keep
+	// (location, name, type): GraphQL variables (with their declared type) and
+	// root fields, JSON-RPC params, the other parameters of a dispatcher call.
+	Params []map[string]any `json:"params,omitempty"`
+}
+
+func param(location, name, typ string) map[string]any {
+	p := map[string]any{"location": location, "name": name}
+	if typ != "" {
+		p["type"] = typ
+	}
+	return p
 }
 
 // maxBody is the most of a body Extract reads.
@@ -99,7 +112,7 @@ func Extract(method string, u *url.URL, header http.Header, body []byte) []Op {
 					add(o)
 				}
 			}
-			for _, o := range paramOps(v) {
+			for _, o := range paramOps(v, "body") {
 				add(o)
 			}
 		}
@@ -118,7 +131,7 @@ func Extract(method string, u *url.URL, header http.Header, body []byte) []Op {
 	}
 
 	if u != nil {
-		for _, o := range paramOps(u.Query()) {
+		for _, o := range paramOps(u.Query(), "query") {
 			add(o)
 		}
 	}
@@ -191,7 +204,7 @@ func jsonOps(body []byte) []Op {
 				continue
 			}
 			if len(r.JSONRPC) > 0 || (len(r.Params) > 0 && len(r.ID) > 0) {
-				out = append(out, Op{Kind: KindJSONRPC, Name: "jsonrpc:" + clip(m, 80)})
+				out = append(out, Op{Kind: KindJSONRPC, Name: "jsonrpc:" + clip(m, 80), Params: rpcParams(r.Params)})
 			}
 		}
 	}
@@ -199,7 +212,7 @@ func jsonOps(body []byte) []Op {
 }
 
 // paramOps are the dispatcher candidates of a parameter set.
-func paramOps(v url.Values) []Op {
+func paramOps(v url.Values, location string) []Op {
 	var keys []string
 	for k := range v {
 		if dispatchParams[strings.ToLower(k)] {
@@ -213,7 +226,14 @@ func paramOps(v url.Values) []Op {
 		if !dispatchValueRE.MatchString(val) {
 			continue
 		}
-		out = append(out, Op{Kind: KindParam, Name: "param:" + k + "=" + val, Candidate: true, Param: k})
+		var ps []map[string]any
+		for other := range v {
+			if other != k {
+				ps = append(ps, param(location, other, ""))
+			}
+		}
+		sort.Slice(ps, func(i, j int) bool { return ps[i]["name"].(string) < ps[j]["name"].(string) })
+		out = append(out, Op{Kind: KindParam, Name: "param:" + k + "=" + val, Candidate: true, Param: k, Params: ps})
 	}
 	return out
 }
@@ -260,6 +280,48 @@ func soapBodyElement(doc []byte) string {
 		}
 	}
 	return ""
+}
+
+// rpcParams lists a JSON-RPC call's params: object keys, or positions.
+func rpcParams(raw json.RawMessage) []map[string]any {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &obj) == nil {
+		var ps []map[string]any
+		for k, v := range obj {
+			ps = append(ps, param("params", k, jsonType(v)))
+		}
+		sort.Slice(ps, func(i, j int) bool { return ps[i]["name"].(string) < ps[j]["name"].(string) })
+		return ps
+	}
+	var arr []json.RawMessage
+	if json.Unmarshal(raw, &arr) == nil {
+		ps := make([]map[string]any, 0, len(arr))
+		for i, v := range arr {
+			ps = append(ps, param("params", "["+strconv.Itoa(i)+"]", jsonType(v)))
+		}
+		return ps
+	}
+	return nil
+}
+
+func jsonType(v json.RawMessage) string {
+	v = bytes.TrimSpace(v)
+	if len(v) == 0 {
+		return ""
+	}
+	switch v[0] {
+	case '"':
+		return "string"
+	case '{':
+		return "object"
+	case '[':
+		return "array"
+	case 't', 'f':
+		return "boolean"
+	case 'n':
+		return "null"
+	}
+	return "number"
 }
 
 func clip(s string, n int) string {

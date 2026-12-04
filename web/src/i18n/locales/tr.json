@@ -2841,5 +2841,8 @@
   "role (e.g. admin, member)": "rol (ör. admin, üye)",
   "Other recorded sessions": "Diğer kaydedilmiş oturumlar",
   "Tasks launched from this program.": "Bu programdan başlatılan görevler.",
-  "No tasks yet.": "Henüz görev yok."
+  "No tasks yet.": "Henüz görev yok.",
+  "Seen as": "Çağıran",
+  "Not called yet": "Henüz çağrılmadı",
+  "{ok} of {n} requests answered 2xx; last status {status}. From: {owners}": "{n} isteğin {ok} tanesi 2xx döndü; son durum {status}. Kaynak: {owners}"
 }

@@ -86,3 +86,29 @@ func TestExtractParamOpsAreCandidates(t *testing.T) {
 		t.Fatalf("got %+v", ops)
 	}
 }
+
+func TestExtractParams(t *testing.T) {
+	u, _ := url.Parse("https://x/graphql")
+	ops := Extract("POST", u, http.Header{"Content-Type": {"application/json"}},
+		[]byte(`{"query":"mutation AddFolder($name: String!, $ids: [ID!] = [], $n: Int) { addFolder(name: $name) { id } other }"}`))
+	want := []map[string]any{
+		{"location": "variables", "name": "name", "type": "String!"},
+		{"location": "variables", "name": "ids", "type": "[ID!]"},
+		{"location": "variables", "name": "n", "type": "Int"},
+		{"location": "field", "name": "addFolder"},
+		{"location": "field", "name": "other"},
+	}
+	if len(ops) != 1 || !reflect.DeepEqual(ops[0].Params, want) {
+		t.Fatalf("graphql params = %v", ops[0].Params)
+	}
+	u, _ = url.Parse("https://x/rpc")
+	ops = Extract("POST", u, http.Header{"Content-Type": {"application/json"}}, []byte(`{"jsonrpc":"2.0","method":"m","params":{"id":3,"name":"a"},"id":1}`))
+	if !reflect.DeepEqual(ops[0].Params, []map[string]any{{"location": "params", "name": "id", "type": "number"}, {"location": "params", "name": "name", "type": "string"}}) {
+		t.Fatalf("rpc params = %v", ops[0].Params)
+	}
+	u, _ = url.Parse("https://x/a.php?action=del&id=3&csrf=x")
+	ops = Extract("GET", u, http.Header{}, nil)
+	if !reflect.DeepEqual(ops[0].Params, []map[string]any{{"location": "query", "name": "csrf"}, {"location": "query", "name": "id"}}) {
+		t.Fatalf("dispatcher params = %v", ops[0].Params)
+	}
+}

@@ -19,6 +19,7 @@ import {
 import { toast } from "sonner";
 
 import { AssetDslSearch } from "@/components/asset-dsl-search";
+import { EndpointURLCell, endpointParamLabels, SeenAsCell } from "@/components/endpoint-operation";
 import { ScopeTextEditor } from "@/components/scope-text-editor";
 import {
   AlertDialog,
@@ -673,7 +674,7 @@ export default function AssetsPage() {
         <TabsContent value="endpoint" className="mt-0 flex min-h-0 flex-1 flex-col gap-2">
           {searchBox}
           <AssetCard
-            cols={["", "Method", "Full URL", "Params", ""]}
+            cols={["", "Method", "Full URL", "Params", "Seen as", ""]}
             loaded={loaded}
             total={total}
             page={page}
@@ -692,17 +693,14 @@ export default function AssetsPage() {
                 <TableCell className="w-16">
                   <MethodBadge method={a.method || ""} />
                 </TableCell>
-                <TableCell className="max-w-sm truncate font-mono text-xs" title={a.url}>
-                  {a.url || "—"}
+                <TableCell className="max-w-sm">
+                  <EndpointURLCell asset={a} />
                 </TableCell>
                 <TableCell>
-                  <Chips
-                    items={(a.params ?? []).map((p) => {
-                      const item = p as Record<string, string>;
-                      return item.name ? `${item.name}(${item.location || "?"})` : "?";
-                    })}
-                    mono
-                  />
+                  <Chips items={endpointParamLabels(a)} mono />
+                </TableCell>
+                <TableCell>
+                  <SeenAsCell asset={a} />
                 </TableCell>
                 <TableCell className="w-8 pl-0">
                   <Button

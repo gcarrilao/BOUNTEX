@@ -18,6 +18,7 @@ import {
 import { toast } from "sonner";
 
 import { AssetDslSearch } from "@/components/asset-dsl-search";
+import { EndpointURLCell, endpointParamLabels, SeenAsCell } from "@/components/endpoint-operation";
 import { ScopeTextEditor } from "@/components/scope-text-editor";
 import {
   AlertDialog,
@@ -88,7 +89,7 @@ function assetLabel(asset: Asset): string {
       return firstText([asset.url, address, asset.service_name], `#${asset.id}`);
     }
     case "endpoint":
-      return firstText([[asset.method, asset.url].filter(Boolean).join(" ")], `#${asset.id}`);
+      return firstText([[asset.method, asset.url, asset.operation].filter(Boolean).join(" ")], `#${asset.id}`);
   }
 }
 
@@ -675,23 +676,23 @@ export function AssetsTab({ taskId }: { taskId: string }) {
         </TabsContent>
 
         <TabsContent value="endpoint" className="mt-0 flex min-h-0 flex-1 flex-col">
-          <AssetCard cols={[t("Method"), t("Full URL"), t("Params"), t("Source"), t("Actions")]} {...commonCardProps}>
+          <AssetCard
+            cols={[t("Method"), t("Full URL"), t("Params"), t("Seen as"), t("Source"), t("Actions")]}
+            {...commonCardProps}
+          >
             {rows.map((asset) => (
               <TableRow key={asset.id}>
                 <TableCell className="w-16">
                   <MethodBadge method={asset.method || ""} />
                 </TableCell>
-                <TableCell className="max-w-sm truncate font-mono text-xs" title={asset.url}>
-                  {asset.url || "—"}
+                <TableCell className="max-w-sm">
+                  <EndpointURLCell asset={asset} />
                 </TableCell>
                 <TableCell>
-                  <Chips
-                    items={(asset.params ?? []).map((param) => {
-                      const item = param as Record<string, string>;
-                      return item.name ? `${item.name}(${item.location || item.in || "?"})` : "?";
-                    })}
-                    mono
-                  />
+                  <Chips items={endpointParamLabels(asset)} mono />
+                </TableCell>
+                <TableCell>
+                  <SeenAsCell asset={asset} />
                 </TableCell>
                 <TableCell>
                   <SourceCell asset={asset} />
