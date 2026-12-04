@@ -3,12 +3,10 @@ package server
 import (
 	"encoding/json"
 	"net/http"
-	"net/url"
 	"sort"
 	"strings"
 
 	"github.com/Autumn-27/artex/db"
-	identpkg "github.com/Autumn-27/artex/identity"
 	"github.com/Autumn-27/artex/sandbox"
 	"github.com/Autumn-27/artex/traffic"
 )
@@ -155,9 +153,9 @@ func (s *Server) ingestForProgram(w http.ResponseWriter, tr *traffic.Traffic, pr
 }
 
 // identityFromIngest updates the named identity of t from the session
-// material of the batch's in-scope requests. A request carrying Authorization
-// wins over cookie-only ones (an SPA's API call over its page loads), and the
-// latest of the chosen kind is used; its host becomes the identity's host.
+// material of the batch's in-scope requests (pickSession: a Bearer token wins
+// over cookies, which win over other Authorization values), and the latest of
+// the chosen kind is used; its host becomes the identity's host.
 // Cookies merge into the identity's jar, so a later page that sends only part
 // of the cookies does not drop the rest. Nothing in scope with session
 // material leaves the identity as it is (nil result).
@@ -167,32 +165,15 @@ func (s *Server) identityFromIngest(t *Task, name string, credID *int64, exs []t
 	if err != nil {
 		return nil, err
 	}
-	var pick, pickCookie *sessionSeen
-	for _, e := range exs {
-		u, err := url.Parse(e.URL)
-		if err != nil || u.Host == "" || !pol.HostInScope(u.Hostname()) {
-			continue
-		}
-		p := identpkg.PartsFromHeads(rawHead(e.RequestHeaders), rawHead(e.ResponseHeaders))
-		seen := &sessionSeen{origin: u.Scheme + "://" + u.Host, parts: p}
-		switch {
-		case p.Bearer != "" || p.Headers["Authorization"] != "":
-			pick = seen
-		case p.Cookie != "":
-			pickCookie = seen
-		}
-	}
+	pick, bearer := pickSession(pol, exs)
 	tid, err := parseTaskID(t.ID)
 	if err != nil {
 		return nil, err
 	}
 	prev, prevErr := s.m.pg.Identity(tid, name)
-	if pick == nil {
-		// Cookie-only: do not replace an API identity (bearer) with a page's cookies.
-		if pickCookie == nil || (prevErr == nil && prev.Parts.Bearer != "") {
-			return nil, nil
-		}
-		pick = pickCookie
+	// Nothing in scope, or a page's cookies over an API identity (bearer): keep it.
+	if pick == nil || (!bearer && prevErr == nil && prev.Parts.Bearer != "") {
+		return nil, nil
 	}
 	in := db.IdentityInput{Name: name, Host: pick.origin, Parts: pick.parts, Source: "user",
 		Note: "operator browser session (traffic capture extension)", CredentialID: credID}

@@ -249,7 +249,7 @@ from Claude Code.
   - Press **Grabar** (record) next to the account you are logging in as, and log in. Your in-scope
     session (`Authorization`, `Cookie`, `Set-Cookie`) becomes the program session linked to that
     account (named after its role note, such as `attacker`), and every task of the program gets it as
-    an identity, ready for `authz_matrix` and the `identity_*` tools. A request with `Authorization` wins over cookie-only page loads, and cookies merge across
+    an identity, ready for `authz_matrix` and the `identity_*` tools. A `Bearer` token wins over cookies, and cookies win over other `Authorization` values (a page's `Basic <analytics key>` is not a session), and cookies merge across
     batches. A missing account can be added from the popup. **Grabar sin cuenta** records traffic
     only;
   - Exchanges are sent in the background every 2 s or 10 requests, with retries, and the queue

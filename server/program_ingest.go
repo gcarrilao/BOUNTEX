@@ -16,11 +16,14 @@ import (
 // (exchanges.task_id holds "program:<id>"; tasks hold their numeric id).
 func programOwner(cid int64) string { return "program:" + strconv.FormatInt(cid, 10) }
 
-// pickSession chooses the session material of a batch: among in-scope
-// requests, the latest carrying Authorization, else the latest with cookies.
-// bearer reports which kind won.
+// pickSession chooses the session material of a batch, among in-scope
+// requests: the latest Bearer token, else the latest cookies, else the latest
+// other Authorization. A non-Bearer Authorization sent from a browser page is
+// usually a public client key (Segment's "Basic <writeKey>" on every page of
+// rev.com), not the user's session, so it only counts when nothing else does.
+// bearer reports whether the pick is a Bearer session.
 func pickSession(pol *sandbox.EgressPolicy, exs []traffic.ExternalExchange) (pick *sessionSeen, bearer bool) {
-	var withAuth, withCookie *sessionSeen
+	var withBearer, withCookie, withAuth *sessionSeen
 	for _, e := range exs {
 		u, err := url.Parse(e.URL)
 		if err != nil || u.Host == "" || !pol.HostInScope(u.Hostname()) {
@@ -29,16 +32,21 @@ func pickSession(pol *sandbox.EgressPolicy, exs []traffic.ExternalExchange) (pic
 		p := identpkg.PartsFromHeads(rawHead(e.RequestHeaders), rawHead(e.ResponseHeaders))
 		seen := &sessionSeen{origin: u.Scheme + "://" + u.Host, parts: p}
 		switch {
-		case p.Bearer != "" || p.Headers["Authorization"] != "":
-			withAuth = seen
+		case p.Bearer != "":
+			withBearer = seen
 		case p.Cookie != "":
 			withCookie = seen
+		case p.Headers["Authorization"] != "":
+			withAuth = seen
 		}
 	}
-	if withAuth != nil {
-		return withAuth, true
+	switch {
+	case withBearer != nil:
+		return withBearer, true
+	case withCookie != nil:
+		return withCookie, false
 	}
-	return withCookie, false
+	return withAuth, false
 }
 
 // programIdentityName is the session name an account records into: the one
@@ -72,7 +80,7 @@ func (s *Server) programIdentityName(cid, credID int64) (string, error) {
 
 // programIdentityFromIngest updates the program session of account credID from
 // a recorded batch, then pushes it to the program's live tasks. Same rules as
-// the task path: Authorization wins, cookies merge, a cookie-only batch never
+// the task path: a Bearer token wins over cookies, cookies merge, a cookie-only batch never
 // replaces an API session.
 func (s *Server) programIdentityFromIngest(cid, credID int64, exs []traffic.ExternalExchange) (map[string]any, error) {
 	name, err := s.programIdentityName(cid, credID)
