@@ -24,7 +24,7 @@ import (
 // persistent cursor, so the traffic recorded before it existed is indexed too.
 
 const (
-	opFeedName  = "endpoint-operations/v2" // v2: operations carry params
+	opFeedName  = "endpoint-operations/v4" // v4: no API-less probes, no GraphQL validation failures
 	opFeedBatch = 500
 	opFeedEvery = 5 * time.Second
 )
@@ -129,13 +129,36 @@ func (s *Server) indexExchangeOps(x traffic.FeedExchange, scopes map[string]*opS
 			actor = actorUnlabelled
 		}
 	}
+	speaks := speaksJSONAPI(x.Status, headFields(x.RespHead).Get("Content-Type"))
 	for _, op := range ops {
+		if (op.Kind == apiop.KindGraphQL || op.Kind == apiop.KindJSONRPC) && !speaks {
+			continue // a probe to a path that is not an API (scanner wordlists)
+		}
+		if op.Kind == apiop.KindGraphQL && x.Status == 400 {
+			// GraphQL answers 400 to a document that does not validate against
+			// the schema ("Cannot query field"): a guessed field, not an
+			// operation of the target. 401/403 still count: it exists.
+			continue
+		}
 		if op.Candidate {
 			s.indexParamOp(op, actor, sc, x, ix)
 			continue
 		}
 		s.saveOp(op, actor, sc, x)
 	}
+}
+
+// speaksJSONAPI reports whether a response comes from an endpoint that
+// answers GraphQL/JSON-RPC: JSON content (an error object counts, a 401 with
+// a GraphQL error is still the API) and not "no such route". Scanners post
+// introspection queries to dozens of guessed paths (/graphiql.js, /altair…)
+// that answer 404 or an HTML page; those are not operations of the target.
+func speaksJSONAPI(status int, contentType string) bool {
+	switch status {
+	case 0, 404, 405, 501:
+		return false
+	}
+	return strings.Contains(strings.ToLower(contentType), "json")
 }
 
 // indexParamOp records a dispatcher candidate once a second value shows up
