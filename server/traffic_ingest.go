@@ -154,8 +154,8 @@ func (s *Server) ingestForProgram(w http.ResponseWriter, tr *traffic.Traffic, pr
 
 // identityFromIngest updates the named identity of t from the session
 // material of the batch's in-scope requests (pickSession: a Bearer token wins
-// over cookies, which win over other Authorization values), and the latest of
-// the chosen kind is used; its host becomes the identity's host.
+// over cookies, which win over other Authorization values; a weaker batch
+// never replaces the stored session), and the latest of the chosen kind is used; its host becomes the identity's host.
 // Cookies merge into the identity's jar, so a later page that sends only part
 // of the cookies does not drop the rest. Nothing in scope with session
 // material leaves the identity as it is (nil result).
@@ -165,14 +165,14 @@ func (s *Server) identityFromIngest(t *Task, name string, credID *int64, exs []t
 	if err != nil {
 		return nil, err
 	}
-	pick, bearer := pickSession(pol, exs)
+	pick, rank := pickSession(pol, exs)
 	tid, err := parseTaskID(t.ID)
 	if err != nil {
 		return nil, err
 	}
 	prev, prevErr := s.m.pg.Identity(tid, name)
-	// Nothing in scope, or a page's cookies over an API identity (bearer): keep it.
-	if pick == nil || (!bearer && prevErr == nil && prev.Parts.Bearer != "") {
+	// Nothing in scope, or weaker than the stored session: keep it.
+	if pick == nil || (prevErr == nil && sessionRank(prev.Parts) > rank) {
 		return nil, nil
 	}
 	in := db.IdentityInput{Name: name, Host: pick.origin, Parts: pick.parts, Source: "user",

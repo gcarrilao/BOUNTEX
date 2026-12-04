@@ -16,37 +16,46 @@ import (
 // (exchanges.task_id holds "program:<id>"; tasks hold their numeric id).
 func programOwner(cid int64) string { return "program:" + strconv.FormatInt(cid, 10) }
 
-// pickSession chooses the session material of a batch, among in-scope
-// requests: the latest Bearer token, else the latest cookies, else the latest
-// other Authorization. A non-Bearer Authorization sent from a browser page is
-// usually a public client key (Segment's "Basic <writeKey>" on every page of
-// rev.com), not the user's session, so it only counts when nothing else does.
-// bearer reports whether the pick is a Bearer session.
-func pickSession(pol *sandbox.EgressPolicy, exs []traffic.ExternalExchange) (pick *sessionSeen, bearer bool) {
-	var withBearer, withCookie, withAuth *sessionSeen
+// Session kinds by strength. A non-Bearer Authorization sent from a browser
+// page is usually a public client key (Segment's "Basic <writeKey>" on every
+// page of rev.com), not the user's session, so it ranks lowest.
+const (
+	sessionNone = iota
+	sessionOtherAuth
+	sessionCookie
+	sessionBearer
+)
+
+// sessionRank is the strength of the session material in p.
+func sessionRank(p db.IdentityParts) int {
+	switch {
+	case p.Bearer != "":
+		return sessionBearer
+	case p.Cookie != "":
+		return sessionCookie
+	case p.Headers["Authorization"] != "":
+		return sessionOtherAuth
+	}
+	return sessionNone
+}
+
+// pickSession chooses the session material of a batch: among in-scope
+// requests, the latest of the strongest kind (sessionRank). A batch only
+// replaces a stored session of a kind at most as strong as its pick: the
+// extension cuts batches every few requests, and a batch holding only a page's
+// analytics beacon must not undo the cookies recorded a second before.
+func pickSession(pol *sandbox.EgressPolicy, exs []traffic.ExternalExchange) (pick *sessionSeen, rank int) {
 	for _, e := range exs {
 		u, err := url.Parse(e.URL)
 		if err != nil || u.Host == "" || !pol.HostInScope(u.Hostname()) {
 			continue
 		}
 		p := identpkg.PartsFromHeads(rawHead(e.RequestHeaders), rawHead(e.ResponseHeaders))
-		seen := &sessionSeen{origin: u.Scheme + "://" + u.Host, parts: p}
-		switch {
-		case p.Bearer != "":
-			withBearer = seen
-		case p.Cookie != "":
-			withCookie = seen
-		case p.Headers["Authorization"] != "":
-			withAuth = seen
+		if r := sessionRank(p); r != sessionNone && r >= rank {
+			pick, rank = &sessionSeen{origin: u.Scheme + "://" + u.Host, parts: p}, r
 		}
 	}
-	switch {
-	case withBearer != nil:
-		return withBearer, true
-	case withCookie != nil:
-		return withCookie, false
-	}
-	return withAuth, false
+	return pick, rank
 }
 
 // programIdentityName is the session name an account records into: the one
@@ -80,8 +89,8 @@ func (s *Server) programIdentityName(cid, credID int64) (string, error) {
 
 // programIdentityFromIngest updates the program session of account credID from
 // a recorded batch, then pushes it to the program's live tasks. Same rules as
-// the task path: a Bearer token wins over cookies, cookies merge, a cookie-only batch never
-// replaces an API session.
+// the task path: the strongest kind wins (pickSession), a weaker batch never
+// replaces the stored session, and cookies merge.
 func (s *Server) programIdentityFromIngest(cid, credID int64, exs []traffic.ExternalExchange) (map[string]any, error) {
 	name, err := s.programIdentityName(cid, credID)
 	if err != nil {
@@ -91,7 +100,7 @@ func (s *Server) programIdentityFromIngest(cid, credID int64, exs []traffic.Exte
 	if err != nil {
 		return nil, err
 	}
-	pick, bearer := pickSession(pol, exs)
+	pick, rank := pickSession(pol, exs)
 	if pick == nil {
 		return nil, nil
 	}
@@ -103,7 +112,7 @@ func (s *Server) programIdentityFromIngest(cid, credID int64, exs []traffic.Exte
 			}
 		}
 	}
-	if !bearer && prev != nil && prev.Parts.Bearer != "" {
+	if prev != nil && sessionRank(prev.Parts) > rank {
 		return nil, nil
 	}
 	next := db.ProgramIdentity{Name: name, Host: pick.origin, Parts: pick.parts, CredentialID: &credID,
