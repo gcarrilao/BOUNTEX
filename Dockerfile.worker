@@ -10,6 +10,50 @@ ARG TARGETOS=linux
 ARG TARGETARCH=amd64
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/artex-exec-wrap ./cmd/artex-exec-wrap
 
+# Recon tools for agent commands (same pinned versions and digests as the main
+# image's tools stage). Without them the sandbox has no nuclei/httpx/ffuf and an
+# agent cannot run the recon the planner asks for.
+FROM --platform=$BUILDPLATFORM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS pdtools
+ARG TARGETARCH
+ARG NUCLEI_VERSION=v3.11.1
+ARG NUCLEI_SHA256_AMD64=ea63d4ae232808cd7c6bc00d0142428e231fab59dae01042246097d195835ab6
+ARG NUCLEI_SHA256_ARM64=8044e3d9768ba0a744b2872c1a87e813006f013da97ca9f50f7661a4203bec07
+ARG HTTPX_VERSION=v1.12.0
+ARG HTTPX_SHA256_AMD64=9d8439e8b6c9aa7d1e2314817a392e00d5178da3af5652f7475f88868f418f76
+ARG HTTPX_SHA256_ARM64=fd7b123c1dfbc3d69f19f524e4eebcd6ec06b9a6cbd56813c76f11645197331e
+ARG FFUF_VERSION=v2.3.0
+ARG FFUF_SHA256_AMD64=b2a3c725fcb9da175159682f54d6e9149f2905b00d84d155e7efc5d599975ceb
+ARG FFUF_SHA256_ARM64=e2d712615d53da797ee929006e41f2df5a7960a5353133db9c150ddaa22ae4e8
+ARG NUCLEI_TEMPLATES_VERSION=v10.5.1
+ARG NUCLEI_TEMPLATES_COMMIT=79fb682760ab3d5b0e22afbb44709353cbebf023
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git unzip \
+    && rm -rf /var/lib/apt/lists/*
+RUN set -eux; \
+    case "${TARGETARCH:-amd64}" in \
+      amd64) PD_ARCH=amd64; NUCLEI_SUM="$NUCLEI_SHA256_AMD64"; HTTPX_SUM="$HTTPX_SHA256_AMD64"; FFUF_SUM="$FFUF_SHA256_AMD64" ;; \
+      arm64) PD_ARCH=arm64; NUCLEI_SUM="$NUCLEI_SHA256_ARM64"; HTTPX_SUM="$HTTPX_SHA256_ARM64"; FFUF_SUM="$FFUF_SHA256_ARM64" ;; \
+      *) echo "unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    mkdir -p /out; \
+    fetch() { base="$1"; asset="$2"; want="$3"; name="$4"; \
+      rm -rf /tmp/t; mkdir -p /tmp/t/x; \
+      curl -fsSL "$base/$asset" -o "/tmp/t/$asset"; \
+      got="$(sha256sum "/tmp/t/$asset" | cut -d' ' -f1)"; \
+      if [ "$want" != "$got" ]; then echo "checksum mismatch for $asset: want $want got $got" >&2; exit 1; fi; \
+      case "$asset" in *.zip) unzip -q "/tmp/t/$asset" -d /tmp/t/x ;; *) tar -xzf "/tmp/t/$asset" -C /tmp/t/x ;; esac; \
+      find /tmp/t/x -type f -name "$name" -exec install -m 0755 {} /out/ \; ; \
+      [ -x "/out/$name" ] || { echo "$name not found in $asset" >&2; exit 1; }; \
+      rm -rf /tmp/t; }; \
+    gh="https://github.com"; \
+    fetch "$gh/projectdiscovery/nuclei/releases/download/$NUCLEI_VERSION" "nuclei_${NUCLEI_VERSION#v}_linux_${PD_ARCH}.zip" "$NUCLEI_SUM" nuclei; \
+    fetch "$gh/projectdiscovery/httpx/releases/download/$HTTPX_VERSION" "httpx_${HTTPX_VERSION#v}_linux_${PD_ARCH}.zip" "$HTTPX_SUM" httpx; \
+    fetch "$gh/ffuf/ffuf/releases/download/$FFUF_VERSION" "ffuf_${FFUF_VERSION#v}_linux_${PD_ARCH}.tar.gz" "$FFUF_SUM" ffuf; \
+    git clone --quiet --depth 1 --branch "$NUCLEI_TEMPLATES_VERSION" https://github.com/projectdiscovery/nuclei-templates /opt/nuclei-templates; \
+    commit="$(git -C /opt/nuclei-templates rev-parse HEAD)"; \
+    if [ "$commit" != "$NUCLEI_TEMPLATES_COMMIT" ]; then echo "nuclei-templates commit mismatch: want $NUCLEI_TEMPLATES_COMMIT got $commit" >&2; exit 1; fi; \
+    rm -rf /opt/nuclei-templates/.git; \
+    test "$(find /opt/nuclei-templates -name '*.yaml' | wc -l)" -gt 10000
+
 FROM debian:bookworm-slim
 RUN set -eux; \
     apt-get update; \
@@ -25,6 +69,19 @@ RUN set -eux; \
 
 COPY --from=wrap-build /out/artex-exec-wrap /usr/local/bin/artex-exec-wrap
 RUN chmod 0755 /usr/local/bin/artex-exec-wrap
+
+# nuclei/httpx/ffuf: real binaries in /opt/pd, called through pd-wrap, which adds
+# the proxy flag these tools need (they ignore HTTP(S)_PROXY).
+COPY --from=pdtools /out/ /opt/pd/
+COPY --from=pdtools /opt/nuclei-templates /opt/nuclei-templates
+COPY scripts/worker/pd-wrap.sh /usr/local/bin/pd-wrap
+RUN chmod 0755 /usr/local/bin/pd-wrap \
+    && for t in nuclei httpx ffuf; do ln -s pd-wrap /usr/local/bin/$t; done
+ENV NUCLEI_TEMPLATES_DIR=/opt/nuclei-templates \
+    DISABLE_NUCLEI_TEMPLATES_PUBLIC_DOWNLOAD=true
+
+# Skills (scripts, wordlists) at the path the prompts name: /app/skills/...
+COPY skills/ /app/skills/
 
 USER 10001:10001
 WORKDIR /workspace

@@ -1267,5 +1267,32 @@ docker compose -f docker-compose.ghcr.yml up -d
 `docker-compose.sandbox.yml` remains as a compatibility overlay for existing
 commands; it is no longer required.
 
+### Recon tools and request markers in the sandbox
+
+The worker image ships **nuclei** (with the pinned template set in
+`/opt/nuclei-templates`), **httpx** and **ffuf**, and the skills (scripts and
+wordlists) at `/app/skills`. These three tools ignore `HTTP(S)_PROXY`, so the
+image wraps them (`scripts/worker/pd-wrap.sh`) to add their own proxy flag: every
+scan goes through the task's egress and recording proxy (scope, program headers,
+traffic capture) without the agent passing anything.
+
+With traffic capture on, a command can add two headers that the recording proxy
+acts on and always removes before the request leaves:
+
+| Header | Effect |
+|---|---|
+| `X-Bountex-Identity: <name>` | The request goes out with that task identity's session (cookies, `Authorization`, extra headers). The agent never copies secrets into commands. An unknown identity, an identity without a session, or a host on another site than the identity's (different registrable domain) gets a `403` with `X-Bountex-Control: identity` instead of going out anonymous. |
+| `X-Bountex-Mode: recon` | Read-only: only GET/HEAD/OPTIONS and GraphQL **queries** pass (JSON, batched, `application/graphql` or form). Mutations, subscriptions, persisted-query hashes (operation unknown), other POSTs and other methods get a `403` with `X-Bountex-Control: recon-gate`. With an identity, logout/sign-out URLs are refused too, so a scan cannot end the recorded session. |
+
+An authenticated, non-intrusive scan as the attacker:
+
+```bash
+nuclei -u https://app.example -H 'X-Bountex-Identity: attacker' -H 'X-Bountex-Mode: recon' \
+  -tags graphql,tech,exposure -etags dos,fuzz,intrusive -rl 20
+```
+
+Run the same scan as each identity and anonymously: what only an identity reaches
+is where to dig next.
+
 See [`docs/SANDBOX.md`](docs/SANDBOX.md) for the runner API, per-task internal
 network, HTTP/SOCKS5 egress allowlist proxy, and security boundary.

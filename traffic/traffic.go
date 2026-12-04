@@ -284,7 +284,9 @@ type Traffic struct {
 	deleteAsk atomic.Pointer[DeleteAsk]
 	// headerInject adds the headers a task's program requires (program_headers.go).
 	headerInject atomic.Pointer[HeaderInjector]
-	owned        sync.Map // task id -> *ownedSet
+	// identityResolve turns X-Bountex-Identity into a session (identity_inject.go).
+	identityResolve atomic.Pointer[IdentityResolver]
+	owned           sync.Map // task id -> *ownedSet
 	// rewriteRules is the compiled snapshot of the rewrite rules, replaced as a
 	// whole by SetRewriteRules and applied by the sink (rewrite_flow.go).
 	rewriteRules atomic.Pointer[rewrite.Set]

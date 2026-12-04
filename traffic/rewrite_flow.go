@@ -455,6 +455,9 @@ func (s *sink) Request(f *mproxy.Flow) {
 	if s.t == nil || f.Request == nil || f.Request.URL == nil {
 		return
 	}
+	if s.reconBody(f) {
+		return
+	}
 	// Strip the internal replay bypass header unconditionally before forwarding
 	// or running rules; honour it only when its value matches a registered nonce.
 	if nonce, present := takeReplayNonce(f.Request.Header); present && consumeReplayNonce(nonce) {

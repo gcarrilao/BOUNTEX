@@ -377,6 +377,9 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	// Headers a task's program requires go on every recorded in-scope request.
 	if tr := s.m.Traffic(); tr != nil {
 		tr.SetHeaderInjector(s.programHeadersFor)
+		// X-Bountex-Identity: a command sends a request as one of its task's
+		// identities without handling the session itself.
+		tr.SetIdentityResolver(s.identityHeadersFor)
 	}
 	// The operator mailbox the agents read verification mails from.
 	agent.SetMailboxConfig(mailbox.ConfigFromEnv())

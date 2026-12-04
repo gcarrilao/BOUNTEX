@@ -64,7 +64,7 @@ func (s *TrafficSender) SendAs(ctx context.Context, ident db.Identity, req Reque
 		}
 		rr.Headers = append(rr.Headers, traffic.ReplayHeader{Name: k, Value: v})
 	}
-	rr.Headers = append(rr.Headers, partHeaders(ident.Parts)...)
+	rr.Headers = append(rr.Headers, PartHeaders(ident.Parts)...)
 
 	res, err := s.Replayer.Replay(ctx, rr)
 	if err != nil {
@@ -82,9 +82,9 @@ func (s *TrafficSender) SendAs(ctx context.Context, ident db.Identity, req Reque
 	return out, nil
 }
 
-// partHeaders renders an identity's sealed parts as request headers: Cookie,
+// PartHeaders renders an identity's sealed parts as request headers: Cookie,
 // Authorization: Bearer <tok>, then arbitrary extra headers.
-func partHeaders(p db.IdentityParts) []traffic.ReplayHeader {
+func PartHeaders(p db.IdentityParts) []traffic.ReplayHeader {
 	var out []traffic.ReplayHeader
 	if c := strings.TrimSpace(p.Cookie); c != "" {
 		out = append(out, traffic.ReplayHeader{Name: "Cookie", Value: c})
