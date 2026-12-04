@@ -479,20 +479,36 @@ var (
 	// Flags are case-sensitive: curl -x is the proxy, -f fails on HTTP errors
 	// and -D dumps headers; none of them sends a body. --method is wget's.
 	mutatingMethodFlagRe = regexp.MustCompile(`(?:^|\s)(?:-X|--request|--method)\s*=*\s*\\?["']?(?i:POST|PUT|PATCH|DELETE)\b`)
-	// A short flag takes its value attached or separate (-d@body.json, -d'{}').
-	// --json, curl -T/--upload-file and wget's --post-data/--post-file send a
-	// body too.
-	mutatingBodyFlagRe = regexp.MustCompile(`(?:^|\s)(?:-d|-F|--data[\w-]*|--json|--form[\w-]*|--upload-file|--post-data|--post-file)(?:[\s=@'"{\\]|$)`)
+	// The long body flags are unambiguous anywhere in a command: --json, curl's
+	// --data*/--form*/--upload-file and wget's --post-data/--post-file.
+	mutatingLongBodyFlagRe = regexp.MustCompile(`(?:^|[\s(])(?:--data[\w-]*|--json|--form[\w-]*|--upload-file|--post-data|--post-file)(?:[\s=@'"{\\]|$)`)
+	// The short ones are not: tr -d, cut -d, date -d, grep -F and xargs -d are
+	// everyday local commands. -d/-F (value attached or separate: -d@body.json,
+	// -d'{}') count only inside a pipeline segment that runs an HTTP client.
+	shortBodyFlagRe = regexp.MustCompile(`(?:^|\s)-[dF](?:[\s=@'"{\\]|$)`)
+	httpClientRe    = regexp.MustCompile("(?:^|[\\s(`'\"])(?:curl|wget|xh|ffuf|http|https)(?:\\s|$)")
+	segmentSplitRe  = regexp.MustCompile(`[;&|\n]`)
 	// curl also takes the value fully attached, with no separator at all
 	// (-dfoo=1, -Tshell.php, -Ffile=@payload). Among curl's short flags only d, F
 	// and T send a body, and each is the only flag with that letter, so the
 	// letter right after the dash is unambiguous; a value that merely contains a
 	// d, F or T (-Dheaders.txt) is not. Only curl parses these as values: wget's
 	// -T is a timeout, so this stays scoped to a curl invocation.
-	curlAttachedBodyRe   = regexp.MustCompile(`\bcurl\b[^;&|]*\s-[dFT]`)
+	curlAttachedBodyRe   = regexp.MustCompile(`\bcurl\b[^;&|\n]*\s-[dFT]`)
 	mutatingScriptCallRe = regexp.MustCompile(`(?i)(?:\.(?:post|put|patch|delete)\s*\(|http\.Post|method\s*[=:]\s*["'](?:POST|PUT|PATCH|DELETE)["']|urlopen\s*\([^)]*data\s*=)`)
 	scriptURLRe          = regexp.MustCompile(`(?i)https?://[^\s"'<>\\)\]]+`)
 )
+
+// clientShortBodyFlag reports a -d/-F body flag in a pipeline segment that runs
+// an HTTP client (curl, wget, xh, ffuf, httpie).
+func clientShortBodyFlag(text string) bool {
+	for _, seg := range segmentSplitRe.Split(text, -1) {
+		if httpClientRe.MatchString(seg) && shortBodyFlagRe.MatchString(seg) {
+			return true
+		}
+	}
+	return false
+}
 
 func isMutatingHTTPMethod(method string) bool {
 	switch strings.ToUpper(strings.TrimSpace(method)) {
@@ -550,10 +566,19 @@ func ClassifyHTTPAction(toolName string, input json.RawMessage, renderedText str
 	default:
 		text := renderedText
 		if text == "" && len(input) > 0 {
-			text = string(input)
+			var in struct {
+				Command string `json:"command"`
+			}
+			if json.Unmarshal(input, &in) == nil && in.Command != "" {
+				text = in.Command
+			} else {
+				text = string(input)
+			}
 		}
+		text = strings.ReplaceAll(text, "\\\n", " ") // line continuations
 		mutating = mutatingMethodFlagRe.MatchString(text) ||
-			mutatingBodyFlagRe.MatchString(text) ||
+			mutatingLongBodyFlagRe.MatchString(text) ||
+			clientShortBodyFlag(text) ||
 			curlAttachedBodyRe.MatchString(text) ||
 			mutatingScriptCallRe.MatchString(text)
 	}

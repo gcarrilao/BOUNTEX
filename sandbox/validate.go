@@ -70,9 +70,13 @@ func FilterPanelEnv(kvs []string) map[string]string {
 		if !ok || !envNameRE.MatchString(k) || IsForbiddenEnvName(k) || len(v) > MaxEnvValueBytes || strings.ContainsRune(v, 0) {
 			continue
 		}
-		// Never override worker proxy or home variables from panel process env.
+		// Never override the worker's proxy, CA trust or home variables from the
+		// panel process env: the panel's CA paths (/app/data/traffic/_ca/...) do
+		// not exist in the worker, which sets its own (/workspace/.bountex/...),
+		// and a dangling CURL_CA_BUNDLE makes every curl fail with exit 77.
 		switch strings.ToUpper(k) {
-		case "PATH", "HOME", "XDG_CACHE_HOME", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY":
+		case "PATH", "HOME", "XDG_CACHE_HOME", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+			"SSL_CERT_FILE", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "GIT_SSL_CAINFO", "NODE_EXTRA_CA_CERTS":
 			continue
 		}
 		out[k] = v

@@ -464,3 +464,32 @@ func TestStatefulGuardRefusesAttachedValueUploadWithoutBaseline(t *testing.T) {
 		t.Fatal("a mutating upload was recorded as the read-only baseline")
 	}
 }
+
+// Short -d/-F flags of local commands (tr, cut, grep -F, date) in the same
+// Bash call as a read-only curl are not request bodies; a real body flag in a
+// client segment, a long body flag anywhere, or a continued curl line still is.
+func TestClassifyHTTPActionLocalShortFlags(t *testing.T) {
+	cases := []struct {
+		command  string
+		mutating bool
+	}{
+		{"for c in $(grep -oE 'x' a.js | tr -d '\"' | sort -u); do\n  curl -sk -o \"$c\" https://target.lab.local/$c\ndone", false},
+		{`curl -s https://target.lab.local/ | cut -d: -f2`, false},
+		{`curl -s https://target.lab.local/ > a; grep -F 'mutation' a`, false},
+		{`curl -s https://target.lab.local/ && date -d yesterday`, false},
+		{"curl -s https://target.lab.local/api \\\n  -d 'a=1'", true},
+		{`cd w && curl -sk -H 'X: y' -d @p.json https://target.lab.local/api`, true},
+		{`hdr=(--data-binary @p.json); curl "${hdr[@]}" https://target.lab.local/api`, true},
+		{`ffuf -u https://target.lab.local/FUZZ -w l.txt -d 'a=FUZZ'`, true},
+	}
+	for _, c := range cases {
+		input, _ := json.Marshal(map[string]string{"command": c.command})
+		hosts, mutating := ClassifyHTTPAction("Bash", input, "", "")
+		if len(hosts) != 1 || hosts[0] != "target.lab.local" {
+			t.Errorf("%q: hosts = %v, want [target.lab.local]", c.command, hosts)
+		}
+		if mutating != c.mutating {
+			t.Errorf("%q: mutating = %v, want %v", c.command, mutating, c.mutating)
+		}
+	}
+}
