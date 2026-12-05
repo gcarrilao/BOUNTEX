@@ -30,3 +30,24 @@ func TestEgressPolicyExclusions(t *testing.T) {
 		t.Fatalf("domains %v excluded %v", p.Domains, p.Excluded)
 	}
 }
+
+func TestEgressPolicyExactHosts(t *testing.T) {
+	p, err := NewEgressPolicy("t", []string{"=cursor.com", "*.x.com", "=chat.x.com", "!money.x.com", "=gone.x.com", "!gone.x.com"}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for host, want := range map[string]bool{
+		"cursor.com":      true,  // the exact host
+		"api.cursor.com":  false, // not its subdomains
+		"chat.x.com":      true,
+		"a.chat.x.com":    true, // *.x.com covers it anyway
+		"money.x.com":     false,
+		"gone.x.com":      false, // an exclusion of the same host wins
+		"notcursor.com":   false,
+		"cursor.com.evil": false,
+	} {
+		if got := p.HostInScope(host); got != want {
+			t.Errorf("HostInScope(%q) = %v, want %v", host, got, want)
+		}
+	}
+}

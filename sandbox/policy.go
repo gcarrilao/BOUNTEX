@@ -135,6 +135,10 @@ type EgressPolicy struct {
 	// blocks the host, so "!example.com" does not block an explicitly
 	// in-scope "www.example.com".
 	Excluded []string
+	// Exact are hosts in scope without their subdomains, passed in the domain
+	// list with a "=" prefix ("=app.example.com"): a program that lists one
+	// host, not "*.host", does not put the hosts under it in scope.
+	Exact    []string
 	CIDRs    []netip.Prefix
 	Resolver func(ctx context.Context, host string) ([]netip.Addr, error)
 	Dialer   func(ctx context.Context, network, addr string) (net.Conn, error)
@@ -151,6 +155,8 @@ func NewEgressPolicy(taskID string, domains, cidrs []string, logger *EgressLogge
 		d = strings.ToLower(strings.TrimSpace(d))
 		excluded := strings.HasPrefix(d, "!")
 		d = strings.TrimPrefix(d, "!")
+		exact := !excluded && strings.HasPrefix(d, "=")
+		d = strings.TrimPrefix(d, "=")
 		d = strings.TrimPrefix(d, "*.")
 		d = strings.TrimPrefix(d, ".")
 		d = strings.TrimSuffix(d, ".")
@@ -158,6 +164,8 @@ func NewEgressPolicy(taskID string, domains, cidrs []string, logger *EgressLogge
 		case d == "":
 		case excluded:
 			p.Excluded = append(p.Excluded, d)
+		case exact:
+			p.Exact = append(p.Exact, d)
 		default:
 			p.Domains = append(p.Domains, d)
 		}
@@ -213,6 +221,11 @@ func (p *EgressPolicy) domainAllowed(host string) bool {
 		return false
 	}
 	in, out := longestSuffix(h, p.Domains), longestSuffix(h, p.Excluded)
+	for _, e := range p.Exact {
+		if h == e && len(e) > in {
+			in = len(e)
+		}
+	}
 	return in > 0 && in > out
 }
 

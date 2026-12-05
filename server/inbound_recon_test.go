@@ -184,6 +184,33 @@ func TestInboundReconFlow(t *testing.T) {
 	if !pol.HostInScope("x.inbound-newco.test") || pol.HostInScope("blog.inbound-newco.test") {
 		t.Fatal("scope or exclusion not applied")
 	}
+	// A host listed without "*." is that host only.
+	exactDef := map[string]any{"handle": "inbound-exactco", "scope": []string{"app.inbound-exactco.test"}}
+	t.Cleanup(func() {
+		var id int64
+		if s.m.pg.QueryRow(`SELECT id FROM companies WHERE name='inbound-exactco'`).Scan(&id) == nil {
+			_, _ = s.m.pg.Exec(`DELETE FROM inbound_recon WHERE company_id=$1`, id)
+			_ = s.m.pg.Companies().DeleteCompany(id)
+		}
+	})
+	ex := item("app.inbound-exactco.test", "8")
+	ex["program_def"] = exactDef
+	code, out = send("k", ex)
+	if code != 201 {
+		t.Fatalf("exact program: %d %v", code, out)
+	}
+	epol, _ := s.programPolicy(int64(out["program_id"].(float64)))
+	if !epol.HostInScope("app.inbound-exactco.test") || epol.HostInScope("sub.app.inbound-exactco.test") {
+		t.Fatal("an exact host must not cover its subdomains")
+	}
+	etid, _ := strconv.ParseInt(out["task_id"].(string), 10, 64)
+	info := taskSandboxRunInfo(s.m.pg, t.TempDir(), out["task_id"].(string))
+	if len(info.ScopeDomains) != 1 || info.ScopeDomains[0] != "=app.inbound-exactco.test" {
+		t.Fatalf("task egress scope: %v", info.ScopeDomains)
+	}
+	if st, _ := s.m.pg.GetTask(etid); st == nil || st.TargetGate || st.TimeoutSeconds != inboundTaskTimeout {
+		t.Fatalf("recon task must run without the gate and with the 1h30 bound: %+v", st)
+	}
 	// The same handle is never recreated nor widened: a host outside it is 422.
 	other := item("app.elsewhere-newco.test", "7")
 	other["program_def"] = map[string]any{"handle": "inbound-newco", "scope": []string{"*.elsewhere-newco.test"}}

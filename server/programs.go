@@ -461,16 +461,17 @@ func (s *Server) pushProgramAccounts(cid int64) {
 // ones), used to keep only in-scope session material from a recording.
 func (s *Server) programPolicy(cid int64) (*sandbox.EgressPolicy, error) {
 	var domains, cidrs []string
-	rows, err := s.m.pg.Query(`SELECT kind, COALESCE(domain,''), COALESCE(net::text,'') FROM company_scope WHERE company_id=$1`, cid)
+	exact := companyScopeExact(s.m.pg, cid)
+	rows, err := s.m.pg.Query(`SELECT kind, COALESCE(domain,''), COALESCE(net::text,''), raw FROM company_scope WHERE company_id=$1`, cid)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
-		var kind, dom, netStr string
-		if rows.Scan(&kind, &dom, &netStr) == nil {
+		var kind, dom, netStr, raw string
+		if rows.Scan(&kind, &dom, &netStr, &raw) == nil {
 			switch kind {
 			case "domain":
-				domains = append(domains, dom)
+				domains = append(domains, scopeDomainEntry(dom, raw, exact))
 			case "ip", "cidr":
 				cidrs = append(cidrs, netStr)
 			}

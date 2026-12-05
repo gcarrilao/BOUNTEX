@@ -128,13 +128,21 @@ func taskSandboxRunInfo(pg *db.DB, dataDir, taskID string) agent.SandboxRunInfo 
 	// Expand company-scoped tasks (task_scope.kind='company') from company_scope
 	// and attributed company assets so company-scoped tasks reach their targets.
 	for _, cid := range companyIDs {
-		if rows, err := pg.Query(`SELECT kind, COALESCE(domain,''), COALESCE(net::text,'') FROM company_scope WHERE company_id=$1`, cid); err == nil {
+		exact := companyScopeExact(pg, cid)
+		if rows, err := pg.Query(`SELECT kind, COALESCE(domain,''), COALESCE(net::text,''), raw FROM company_scope WHERE company_id=$1`, cid); err == nil {
 			for rows.Next() {
-				var kind, dom, netStr string
-				if rows.Scan(&kind, &dom, &netStr) == nil {
+				var kind, dom, netStr, raw string
+				if rows.Scan(&kind, &dom, &netStr, &raw) == nil {
 					switch kind {
 					case "domain":
-						addDom(dom)
+						if d := scopeDomainEntry(dom, raw, exact); strings.HasPrefix(d, "=") {
+							if !seenDom[d] {
+								seenDom[d] = true
+								info.ScopeDomains = append(info.ScopeDomains, d)
+							}
+						} else {
+							addDom(d)
+						}
 					case "ip", "cidr":
 						addCIDR(netStr)
 					}
@@ -142,7 +150,9 @@ func taskSandboxRunInfo(pg *db.DB, dataDir, taskID string) agent.SandboxRunInfo 
 			}
 			rows.Close()
 		}
-		if rows, err := pg.Query(`SELECT COALESCE(root_domain,''), COALESCE(domain,''), COALESCE(ip,'') FROM assets WHERE company_id=$1`, cid); err == nil {
+		if exact {
+			// The platform's scope is the whole scope: discovered assets do not widen it.
+		} else if rows, err := pg.Query(`SELECT COALESCE(root_domain,''), COALESCE(domain,''), COALESCE(ip,'') FROM assets WHERE company_id=$1`, cid); err == nil {
 			for rows.Next() {
 				var rdom, dom, ip string
 				if rows.Scan(&rdom, &dom, &ip) == nil {
@@ -187,4 +197,21 @@ func taskSandboxRunInfo(pg *db.DB, dataDir, taskID string) agent.SandboxRunInfo 
 		}
 	}
 	return info
+}
+
+// companyScopeExact reports whether the program's scope came from a platform
+// (companies.scope_exact): its host rules are exact and assets do not widen it.
+func companyScopeExact(pg *db.DB, cid int64) bool {
+	var exact bool
+	_ = pg.QueryRow(`SELECT scope_exact FROM companies WHERE id=$1`, cid).Scan(&exact)
+	return exact
+}
+
+// scopeDomainEntry is the egress-policy entry of one domain rule: "=host" when
+// the program is exact and the rule names a host rather than "*.domain".
+func scopeDomainEntry(domain, raw string, exact bool) string {
+	if exact && !strings.HasPrefix(strings.TrimSpace(raw), "*.") {
+		return "=" + strings.ToLower(strings.TrimSpace(domain))
+	}
+	return domain
 }

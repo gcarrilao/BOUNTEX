@@ -240,8 +240,11 @@ that already has a live recon task (409), creates the program when none holds th
 scope, exclusions, policy and research header), and BOUNTEX creates a program named after the handle with that
 scope and exclusions, the header as a required header and the policy as the program notes. It never changes
 an existing program: when one with that name exists but does not cover the host (you narrowed it), or the
-definition does not cover the host either, it answers 422. Then it
-launches the task like **New task** would, named `recon: <host>`. The description also says, from the
+definition does not cover the host either, it answers 422. A program created this way is marked
+`scope_exact`: a host listed without `*.` is that host only (not its subdomains), and assets discovered later
+do not add domains to its egress scope, so the egress matches the platform's scope. Then it
+launches the task like **New task** would, named `recon: <host>`, without the target gate (no per-host
+approvals: the program scope is enforced by the egress) and with a 1h30 time limit. The description also says, from the
 program's data, whether it has test accounts or recorded sessions for that host, so the planner knows
 whether it can test authenticated (for an app behind a login or SSO) or only the pre-auth surface. The recon report travels in the task
 description inside a `<recon-data>` block marked as data, not instructions. Launched items are in the

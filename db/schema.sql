@@ -1708,3 +1708,8 @@ CREATE TABLE IF NOT EXISTS inbound_recon (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS inbound_recon_host ON inbound_recon (host, created_at DESC);
+
+-- Programs created from a bug bounty platform's scope (POST /inbound/recon): a domain rule without "*." is that
+-- host only, and discovered assets do not add domains to the egress scope. Programs typed by the operator keep
+-- the domain-and-subdomains meaning.
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS scope_exact BOOLEAN NOT NULL DEFAULT false;

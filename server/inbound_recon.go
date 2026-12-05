@@ -55,8 +55,9 @@ var (
 )
 
 const (
-	inboundMaxScope  = 500
-	inboundMaxPolicy = 12000 // the notes reach the agents as a constraint every round
+	inboundTaskTimeout = 90 * 60 // seconds: a recon-launched task runs at most 1h30
+	inboundMaxScope    = 500
+	inboundMaxPolicy   = 12000 // the notes reach the agents as a constraint every round
 )
 
 // inboundProgramDef is the program as the sender knows it (HackerOne scope,
@@ -201,6 +202,10 @@ func (s *Server) createInboundProgram(def *inboundProgramDef, host string) (*db.
 	id, added, _, _, _, err := cs.CreateCompanyWithScope(handle, "", inputs, "bountyhound: "+src)
 	if err != nil {
 		return nil, fmt.Errorf("create program: %w", err)
+	}
+	if _, err := s.m.pg.Exec(`UPDATE companies SET scope_exact=true WHERE id=$1`, id); err != nil {
+		_ = cs.DeleteCompany(id)
+		return nil, err
 	}
 	if len(def.Exclude) > 0 {
 		if _, _, err := s.m.pg.AddScopeExclusions(id, def.Exclude, "excluded by the program ("+src+")"); err != nil {
@@ -363,6 +368,10 @@ func (s *Server) inboundRecon(w http.ResponseWriter, r *http.Request) {
 		"goal":        strings.TrimSpace(q.Goal),
 		"description": s.inboundDescription(c, &q),
 		"company_ids": []int64{c.ID},
+		// Automatic: no per-host approvals (the program's scope is enforced by
+		// the egress either way) and a bounded run.
+		"target_gate":     false,
+		"timeout_seconds": inboundTaskTimeout,
 	})
 	inner := httptest.NewRequest(http.MethodPost, "/api/tasks", bytes.NewReader(payload)).WithContext(r.Context())
 	inner.Header.Set("Content-Type", "application/json")
