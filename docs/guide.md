@@ -237,7 +237,9 @@ when its triage judges a newly discovered app worth scanning: it posts to `POST 
 BOUNTEX picks the program whose scope holds the `host` (the sender's program name only breaks a tie
 between several), refuses a second request with the same `idempotency_key` and any request for a host
 that already has a live recon task (409), answers 422 when no program has the host in scope, and
-launches the task like **New task** would, named `recon: <host>`. The recon report travels in the task
+launches the task like **New task** would, named `recon: <host>`. The description also says, from the
+program's data, whether it has test accounts or recorded sessions for that host, so the planner knows
+whether it can test authenticated (for an app behind a login or SSO) or only the pre-auth surface. The recon report travels in the task
 description inside a `<recon-data>` block marked as data, not instructions. Launched items are in the
 `inbound_recon` table.
 

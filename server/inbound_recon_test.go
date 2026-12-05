@@ -126,6 +126,9 @@ func TestInboundReconFlow(t *testing.T) {
 	if err != nil || stored == nil {
 		t.Fatalf("stored task: %v", err)
 	}
+	if !strings.Contains(stored.Description, "no test account and no recorded session") {
+		t.Fatalf("description must say the program has no account for the host: %q", stored.Description)
+	}
 	if !strings.Contains(stored.Description, "<recon-data>") || strings.Count(stored.Description, "</recon-data>") != 1 {
 		t.Fatalf("description must fence the report once: %q", stored.Description)
 	}
@@ -135,5 +138,19 @@ func TestInboundReconFlow(t *testing.T) {
 	}
 	if code, out := send("k", item("app.inbound-acme.example.test", "4")); code != 409 || out["task_id"] != tid {
 		t.Fatalf("live task on the host: %d %v", code, out)
+	}
+}
+
+func TestHostCovers(t *testing.T) {
+	for _, c := range []struct {
+		domain, host string
+		want         bool
+	}{
+		{"acme.com", "app.acme.com", true}, {"app.acme.com", "app.acme.com", true}, {"*.acme.com", "x.acme.com", true},
+		{"acme.com", "notacme.com", false}, {"other.acme.com", "app.acme.com", false}, {"", "app.acme.com", false},
+	} {
+		if got := hostCovers(c.domain, c.host); got != c.want {
+			t.Errorf("hostCovers(%q, %q) = %v", c.domain, c.host, got)
+		}
 	}
 }
