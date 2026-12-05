@@ -370,8 +370,9 @@ func (s *Server) inboundRecon(w http.ResponseWriter, r *http.Request) {
 		"company_ids": []int64{c.ID},
 		// Automatic: no per-host approvals (the program's scope is enforced by
 		// the egress either way) and a bounded run.
-		"target_gate":     false,
-		"timeout_seconds": inboundTaskTimeout,
+		"target_gate":       false,
+		"timeout_seconds":   inboundTaskTimeout,
+		"post_exploitation": false, // stated, not inherited: proof only, never escalation, whatever the default becomes
 	})
 	inner := httptest.NewRequest(http.MethodPost, "/api/tasks", bytes.NewReader(payload)).WithContext(r.Context())
 	inner.Header.Set("Content-Type", "application/json")

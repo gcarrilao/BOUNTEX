@@ -208,7 +208,7 @@ func TestInboundReconFlow(t *testing.T) {
 	if len(info.ScopeDomains) != 1 || info.ScopeDomains[0] != "=app.inbound-exactco.test" {
 		t.Fatalf("task egress scope: %v", info.ScopeDomains)
 	}
-	if st, _ := s.m.pg.GetTask(etid); st == nil || st.TargetGate || st.TimeoutSeconds != inboundTaskTimeout {
+	if st, _ := s.m.pg.GetTask(etid); st == nil || st.TargetGate || st.PostExploitation || st.TimeoutSeconds != inboundTaskTimeout {
 		t.Fatalf("recon task must run without the gate and with the 1h30 bound: %+v", st)
 	}
 	// The same handle is never recreated nor widened: a host outside it is 422.
