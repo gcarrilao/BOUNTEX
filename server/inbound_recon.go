@@ -49,21 +49,44 @@ var (
 
 	errNoProgram        = errors.New("no program has this host in scope")
 	errAmbiguousProgram = errors.New("several programs have this host in scope")
+	errProgramNarrowed  = errors.New("a program with this name exists but its scope does not hold this host")
+
+	inboundHandleRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,99}$`)
 )
 
+const (
+	inboundMaxScope  = 500
+	inboundMaxPolicy = 12000 // the notes reach the agents as a constraint every round
+)
+
+// inboundProgramDef is the program as the sender knows it (HackerOne scope,
+// exclusions, policy, required header). It is used only to create a program
+// BOUNTEX does not have; an existing program is never changed from here.
+type inboundProgramDef struct {
+	Handle   string            `json:"handle"`
+	Name     string            `json:"name"`
+	Platform string            `json:"platform"`
+	URL      string            `json:"url"`
+	Scope    []string          `json:"scope"`
+	Exclude  []string          `json:"exclude"`
+	Headers  map[string]string `json:"headers"`
+	Policy   string            `json:"policy"`
+}
+
 type inboundReconReq struct {
-	Source         string          `json:"source"`
-	Kind           string          `json:"kind"`
-	Program        string          `json:"program"`
-	Service        string          `json:"service"`
-	Host           string          `json:"host"`
-	Goal           string          `json:"goal"`
-	Focus          []string        `json:"focus"`
-	Targets        []string        `json:"targets"`
-	Description    string          `json:"description"`
-	Access         string          `json:"access"`
-	Report         json.RawMessage `json:"report"`
-	IdempotencyKey string          `json:"idempotency_key"`
+	Source         string             `json:"source"`
+	Kind           string             `json:"kind"`
+	Program        string             `json:"program"`
+	Service        string             `json:"service"`
+	Host           string             `json:"host"`
+	Goal           string             `json:"goal"`
+	Focus          []string           `json:"focus"`
+	Targets        []string           `json:"targets"`
+	Description    string             `json:"description"`
+	Access         string             `json:"access"`
+	Report         json.RawMessage    `json:"report"`
+	IdempotencyKey string             `json:"idempotency_key"`
+	ProgramDef     *inboundProgramDef `json:"program_def"`
 }
 
 // verifyInbound checks the timestamp window and the signature in constant time.
@@ -137,6 +160,72 @@ func (s *Server) programForHost(host, hint string) (*db.Company, error) {
 		}
 	}
 	return nil, errAmbiguousProgram
+}
+
+// createInboundProgram creates the program from the sender's definition when no
+// program holds the host. It refuses when a program of that name already exists
+// (the operator configured it, maybe narrower on purpose) and rolls back when
+// the definition does not put the host in scope.
+func (s *Server) createInboundProgram(def *inboundProgramDef, host string) (*db.Company, error) {
+	if def == nil {
+		return nil, errNoProgram
+	}
+	handle := strings.ToLower(strings.TrimSpace(def.Handle))
+	if !inboundHandleRE.MatchString(handle) || len(def.Scope) == 0 || len(def.Scope) > inboundMaxScope || len(def.Exclude) > inboundMaxScope {
+		return nil, errNoProgram
+	}
+	cs := s.companyStore()
+	list, err := cs.ListCompanies()
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range list {
+		if strings.EqualFold(strings.TrimSpace(c.Name), handle) || strings.EqualFold(c.NKey, handle) {
+			return nil, errProgramNarrowed
+		}
+	}
+	src := strings.TrimSpace(def.URL)
+	if !strings.HasPrefix(src, "https://") || len(src) > 300 {
+		src = strings.TrimSpace(def.Platform)
+	}
+	inputs := make([]db.ScopeInput, 0, len(def.Scope))
+	for _, v := range def.Scope {
+		// Hosts, IPs and networks only: free text would become another kind of rule.
+		if rule, err := db.ParseScopeLine(v); err == nil && (rule.Kind == "domain" || rule.Kind == "ip" || rule.Kind == "cidr") {
+			inputs = append(inputs, db.ScopeInput{Kind: rule.Kind, Value: v})
+		}
+	}
+	if len(inputs) == 0 {
+		return nil, errNoProgram
+	}
+	id, added, _, _, _, err := cs.CreateCompanyWithScope(handle, "", inputs, "bountyhound: "+src)
+	if err != nil {
+		return nil, fmt.Errorf("create program: %w", err)
+	}
+	if len(def.Exclude) > 0 {
+		if _, _, err := s.m.pg.AddScopeExclusions(id, def.Exclude, "excluded by the program ("+src+")"); err != nil {
+			_ = cs.DeleteCompany(id)
+			return nil, err
+		}
+	}
+	pol, err := s.programPolicy(id)
+	if err != nil || added == 0 || !pol.HostInScope(host) {
+		_ = cs.DeleteCompany(id)
+		return nil, errNoProgram
+	}
+	notes := "Imported by bountyhound from " + src + ": scope, exclusions and policy as the program publishes them."
+	if p := strings.TrimSpace(def.Policy); p != "" {
+		if len(p) > inboundMaxPolicy {
+			p = p[:inboundMaxPolicy] + "… (truncated)"
+		}
+		notes += "\n\nProgram policy:\n" + p
+	}
+	if _, err := s.m.pg.SetProgramRules(id, db.ProgramRules{Headers: def.Headers, Notes: notes}); err != nil {
+		return nil, err
+	}
+	s.invalidateProgramHeaders()
+	log.Printf("[inbound] program %q created from %s (%d scope entries, %d exclusions)", handle, src, added, len(def.Exclude))
+	return &db.Company{ID: id, Name: handle, NKey: handle}, nil
 }
 
 // inboundDescription is the task description: the program's line, then the
@@ -255,7 +344,13 @@ func (s *Server) inboundRecon(w http.ResponseWriter, r *http.Request) {
 	}
 
 	c, err := s.programForHost(q.Host, q.Program)
-	if errors.Is(err, errNoProgram) || errors.Is(err, errAmbiguousProgram) {
+	created := false
+	if errors.Is(err, errNoProgram) && q.ProgramDef != nil {
+		if c, err = s.createInboundProgram(q.ProgramDef, q.Host); err == nil {
+			created = true
+		}
+	}
+	if errors.Is(err, errNoProgram) || errors.Is(err, errAmbiguousProgram) || errors.Is(err, errProgramNarrowed) {
 		writeJSON(w, 422, map[string]any{"error": "no_program", "reason": err.Error(), "host": q.Host})
 		return
 	} else if err != nil {
@@ -278,11 +373,11 @@ func (s *Server) inboundRecon(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(rec.Body.Bytes())
 		return
 	}
-	var created struct {
+	var task struct {
 		ID string `json:"id"`
 	}
-	_ = json.Unmarshal(rec.Body.Bytes(), &created)
-	tid, _ := strconv.ParseInt(created.ID, 10, 64)
+	_ = json.Unmarshal(rec.Body.Bytes(), &task)
+	tid, _ := strconv.ParseInt(task.ID, 10, 64)
 	src := q.Source
 	if src == "" {
 		src = "bountyhound"
@@ -290,11 +385,11 @@ func (s *Server) inboundRecon(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.m.pg.Exec(`INSERT INTO inbound_recon (idempotency_key, source, company_id, host, service, task_id)
 		VALUES ($1,$2,$3,$4,$5,$6)`, q.IdempotencyKey, src, c.ID, q.Host, q.Service, tid); err != nil {
 		// The task exists; say so rather than invite a retry that would launch a second one.
-		writeJSON(w, 201, map[string]any{"task_id": created.ID, "program": c.Name, "warning": "not recorded: " + err.Error()})
+		writeJSON(w, 201, map[string]any{"task_id": task.ID, "program": c.Name, "program_created": created, "warning": "not recorded: " + err.Error()})
 		return
 	}
-	log.Printf("[inbound] recon task #%s on %s (program %q) from %s", created.ID, q.Host, c.Name, src)
-	writeJSON(w, 201, map[string]any{"task_id": created.ID, "program": c.Name, "program_id": c.ID})
+	log.Printf("[inbound] recon task #%s on %s (program %q) from %s", task.ID, q.Host, c.Name, src)
+	writeJSON(w, 201, map[string]any{"task_id": task.ID, "program": c.Name, "program_id": c.ID, "program_created": created})
 }
 
 func nullID(v sql.NullInt64) any {

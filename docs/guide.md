@@ -236,7 +236,11 @@ when its triage judges a newly discovered app worth scanning: it posts to `POST 
 `X-Bountyhound-Signature: sha256=<hex>`, 5 minute window); without the key set the route answers 404.
 BOUNTEX picks the program whose scope holds the `host` (the sender's program name only breaks a tie
 between several), refuses a second request with the same `idempotency_key` and any request for a host
-that already has a live recon task (409), answers 422 when no program has the host in scope, and
+that already has a live recon task (409), creates the program when none holds the host: the request carries `program_def` (HackerOne handle,
+scope, exclusions, policy and research header), and BOUNTEX creates a program named after the handle with that
+scope and exclusions, the header as a required header and the policy as the program notes. It never changes
+an existing program: when one with that name exists but does not cover the host (you narrowed it), or the
+definition does not cover the host either, it answers 422. Then it
 launches the task like **New task** would, named `recon: <host>`. The description also says, from the
 program's data, whether it has test accounts or recorded sessions for that host, so the planner knows
 whether it can test authenticated (for an app behind a login or SSO) or only the pre-auth surface. The recon report travels in the task

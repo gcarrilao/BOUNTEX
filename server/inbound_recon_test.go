@@ -139,6 +139,57 @@ func TestInboundReconFlow(t *testing.T) {
 	if code, out := send("k", item("app.inbound-acme.example.test", "4")); code != 409 || out["task_id"] != tid {
 		t.Fatalf("live task on the host: %d %v", code, out)
 	}
+
+	// A program BOUNTEX does not have is created from program_def.
+	def := map[string]any{
+		"handle": "inbound-newco", "url": "https://hackerone.com/inbound-newco",
+		"scope":   []string{"*.inbound-newco.test", "not a host at all"},
+		"exclude": []string{"blog.inbound-newco.test"},
+		"headers": map[string]string{"X-HackerOne-Research": "tester", "Bad Header": "x"},
+		"policy":  "Do not run automated scanners above 5 req/s.",
+	}
+	t.Cleanup(func() {
+		var id int64
+		if s.m.pg.QueryRow(`SELECT id FROM companies WHERE name='inbound-newco'`).Scan(&id) == nil {
+			_, _ = s.m.pg.Exec(`DELETE FROM inbound_recon WHERE company_id=$1`, id)
+			for _, tk := range s.m.List() {
+				request("DELETE", "/api/tasks/"+tk.ID, "")
+			}
+			_ = s.m.pg.Companies().DeleteCompany(id)
+		}
+	})
+	excluded := item("blog.inbound-newco.test", "5")
+	excluded["program_def"] = def
+	if code, out := send("k", excluded); code != 422 {
+		t.Fatalf("host excluded by its own program_def: %d %v", code, out)
+	}
+	var n int
+	_ = s.m.pg.QueryRow(`SELECT count(*) FROM companies WHERE name='inbound-newco'`).Scan(&n)
+	if n != 0 {
+		t.Fatal("a program that does not cover the host must be rolled back")
+	}
+	fresh := item("api.inbound-newco.test", "6")
+	fresh["program_def"] = def
+	code, out = send("k", fresh)
+	if code != 201 || out["program_created"] != true || out["program"] != "inbound-newco" {
+		t.Fatalf("create program: %d %v", code, out)
+	}
+	pid := int64(out["program_id"].(float64))
+	rules, err := s.m.pg.ProgramRules(pid)
+	if err != nil || rules.Headers["X-HackerOne-Research"] != "tester" || len(rules.Headers) != 1 ||
+		!strings.Contains(rules.Notes, "5 req/s") {
+		t.Fatalf("program rules: %+v %v", rules, err)
+	}
+	pol, _ := s.programPolicy(pid)
+	if !pol.HostInScope("x.inbound-newco.test") || pol.HostInScope("blog.inbound-newco.test") {
+		t.Fatal("scope or exclusion not applied")
+	}
+	// The same handle is never recreated nor widened: a host outside it is 422.
+	other := item("app.elsewhere-newco.test", "7")
+	other["program_def"] = map[string]any{"handle": "inbound-newco", "scope": []string{"*.elsewhere-newco.test"}}
+	if code, out := send("k", other); code != 422 {
+		t.Fatalf("existing program name with another scope: %d %v", code, out)
+	}
 }
 
 func TestHostCovers(t *testing.T) {
