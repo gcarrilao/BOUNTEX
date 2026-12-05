@@ -50,6 +50,10 @@ var BuildVersion = "dev"
 type Server struct {
 	// progHeaders caches the headers each task's programs require (programs.go).
 	progHeaders programHeaderCache
+	// inboundSecret is the HMAC key of POST /inbound/recon (ARTEX_INBOUND_SECRET;
+	// empty disables the route); inboundMu serializes its dedup and task creation.
+	inboundSecret string
+	inboundMu     sync.Mutex
 	// sessions keeps identity sessions alive from Set-Cookie (session_refresh.go).
 	sessions *sessionRefresher
 	m        *Manager
@@ -391,6 +395,8 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	}
 	// The operator mailbox the agents read verification mails from.
 	agent.SetMailboxConfig(mailbox.ConfigFromEnv())
+	// The bountyhound recon webhook key (inbound_recon.go).
+	s.inboundSecret = strings.TrimSpace(os.Getenv("ARTEX_INBOUND_SECRET"))
 	// Startup env readers have now run (NewManager for the DSN, the LLM provider
 	// and archive store for their credentials). Drop the secrets before anything
 	// below can spawn a child process:
@@ -1195,6 +1201,8 @@ func (s *Server) Handler() http.Handler {
 	root := http.NewServeMux()
 	root.Handle("/api/", api)
 	s.registerOAuthRoutes(root)
+	// HMAC-authenticated, outside /api: it takes no operator session.
+	root.HandleFunc("POST /inbound/recon", s.inboundRecon)
 	webui := s.webuiHandler()
 	root.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		// Document-only headers; the shared ones come from securityHeaders.

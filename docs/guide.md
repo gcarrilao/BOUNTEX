@@ -229,6 +229,18 @@ engagement. It holds everything its tasks need, so launching a task is one promp
 goals. The MCP tools `program_get`, `program_update` and `program_account_add` configure a program
 from Claude Code.
 
+**Tasks launched by recon (bountyhound).** The Windmill recon pipeline can launch a task on its own
+when its triage judges a newly discovered app worth scanning: it posts to `POST /inbound/recon`
+(outside `/api`, no operator session). The request is signed with HMAC-SHA256 over
+`"<timestamp>.<body>"` using the shared key `ARTEX_INBOUND_SECRET` (headers `X-Bountyhound-Timestamp`,
+`X-Bountyhound-Signature: sha256=<hex>`, 5 minute window); without the key set the route answers 404.
+BOUNTEX picks the program whose scope holds the `host` (the sender's program name only breaks a tie
+between several), refuses a second request with the same `idempotency_key` and any request for a host
+that already has a live recon task (409), answers 422 when no program has the host in scope, and
+launches the task like **New task** would, named `recon: <host>`. The recon report travels in the task
+description inside a `<recon-data>` block marked as data, not instructions. Launched items are in the
+`inbound_recon` table.
+
 ### Evidence, not chat logs
 
 - **Recording MITM proxy** (`:8788`) with a generated CA: every Bash/HTTP tool call is traced, and

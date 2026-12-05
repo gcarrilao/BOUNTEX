@@ -77,6 +77,7 @@ func TestSealedEnvironmentHandoff(t *testing.T) {
 		"AWS_WEB_IDENTITY_TOKEN_FILE":            "/var/run/secrets/token",
 		"AWS_ROLE_ARN":                           "arn:aws:iam::123456789012:role/test",
 		"ARTEX_MAILBOX_PASSWORD":                 "abcd efgh ijkl mnop",
+		"ARTEX_INBOUND_SECRET":                   "synthetic-inbound-hmac",
 	}
 	env := os.Environ()
 	for k, v := range want {

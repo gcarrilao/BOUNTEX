@@ -1695,3 +1695,16 @@ CREATE TABLE IF NOT EXISTS company_identities (
     updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (company_id, name)
 );
+
+-- Recon items received on POST /inbound/recon (bountyhound): one row per app,
+-- keyed by the sender's idempotency_key, with the task it launched.
+CREATE TABLE IF NOT EXISTS inbound_recon (
+    idempotency_key TEXT PRIMARY KEY,
+    source          TEXT NOT NULL DEFAULT '',
+    company_id      BIGINT REFERENCES companies(id) ON DELETE SET NULL,
+    host            TEXT NOT NULL,
+    service         TEXT NOT NULL DEFAULT '',
+    task_id         BIGINT REFERENCES tasks(id) ON DELETE SET NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS inbound_recon_host ON inbound_recon (host, created_at DESC);
