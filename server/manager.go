@@ -266,7 +266,10 @@ type DeleteTaskResult struct {
 // graph + config) and the in-memory set of task handles.
 type Manager struct {
 	// unattended caches the tasks known to run without an operator (TaskUnattended).
-	unattended  sync.Map
+	unattended sync.Map
+	// onTerminal runs (in its own goroutine) when a task reaches a terminal status;
+	// the engine sets it to release the task's sandbox (Engine.SetSandbox).
+	onTerminal  func(id string)
 	dir         string
 	pg          *pgdb.DB
 	assets      *pgdb.AssetStore
@@ -1709,6 +1712,7 @@ func (m *Manager) SetTaskStatusGuarded(id, status, endReason string) (won bool, 
 	}
 	m.mu.Unlock()
 	m.extractLessons(n)
+	m.taskTerminal(id)
 	return true, nil
 }
 
@@ -1742,8 +1746,15 @@ func (m *Manager) SetTaskStatus(id, status string) error {
 	m.mu.Unlock()
 	if pgdb.IsTerminal(status) {
 		m.extractLessons(n)
+		m.taskTerminal(id)
 	}
 	return nil
+}
+
+func (m *Manager) taskTerminal(id string) {
+	if f := m.onTerminal; f != nil {
+		go f(id)
+	}
 }
 
 // extractLessons derives RSI candidate lessons from a task that just reached a

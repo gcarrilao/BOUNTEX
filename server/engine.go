@@ -195,6 +195,27 @@ func (e *Engine) SetSandbox(client SandboxClient, mode, dataDir string) {
 	e.sandboxClient = client
 	e.sandboxMode = mode
 	e.sandboxDataDir = dataDir
+	if e.m != nil {
+		e.m.onTerminal = e.releaseSandboxTask
+	}
+}
+
+// releaseSandboxTask removes a finished task's worker, egress proxy and network
+// (its files stay on disk). Each task holds a Docker network, and Docker has a
+// limited pool of address ranges: finished tasks that kept theirs made new tasks
+// fail with "could not find an available, non-overlapping IPv4 address pool".
+// A revived task gets a fresh sandbox on its next exec.
+func (e *Engine) releaseSandboxTask(taskID string) {
+	if e.sandboxClient == nil || e.sandboxMode != sandbox.ModeRequired {
+		return
+	}
+	dctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, err := e.sandboxClient.Delete(dctx, taskID); err != nil && !errors.Is(err, sandbox.ErrNotFound) {
+		log.Printf("[sandbox] release task %s: %v", taskID, err)
+		return
+	}
+	log.Printf("[sandbox] released the sandbox of finished task %s", taskID)
 }
 
 func (e *Engine) killSandboxTask(taskID string) {

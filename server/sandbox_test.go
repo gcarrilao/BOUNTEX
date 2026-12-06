@@ -338,3 +338,39 @@ func TestSandboxCustomScriptToolAvoidsArgvE2BIG(t *testing.T) {
 		t.Fatalf("expected temp script/params files cleaned up, found %d leftover entries", len(entries))
 	}
 }
+
+// A finished task gives its sandbox back: each one holds a Docker network, and
+// leaked networks exhausted Docker's address pools so new tasks could not start.
+func TestFinishedTaskReleasesItsSandbox(t *testing.T) {
+	m, err := NewManager(t.TempDir(), "")
+	if err != nil {
+		db.SkipPGUnavailable(t, err)
+	}
+	defer m.Close()
+	stub := &stubSandboxClient{health: sandbox.HealthResponse{OK: true, Docker: true}}
+	e := NewEngine(m)
+	e.SetSandbox(stub, sandbox.ModeRequired, t.TempDir())
+	task, err := m.CreateTask("release sandbox", "goal", nil, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetTaskStatus(task.ID, "running"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetTaskStatus(task.ID, "done"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		stub.mu.Lock()
+		got := append([]string(nil), stub.deletes...)
+		stub.mu.Unlock()
+		if len(got) == 1 && got[0] == task.ID {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("deletes = %v, want exactly [%s] (running must not release, done must)", got, task.ID)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
