@@ -79,6 +79,7 @@ func TestSealedEnvironmentHandoff(t *testing.T) {
 		"ARTEX_MAILBOX_PASSWORD":                 "abcd efgh ijkl mnop",
 		"ARTEX_INBOUND_SECRET":                   "synthetic-inbound-hmac",
 		"ARTEX_RECON_TOKEN":                      "synthetic-recon-token",
+		"ARTEX_SIGNUP_TOKEN":                     "synthetic-signup-token",
 	}
 	env := os.Environ()
 	for k, v := range want {

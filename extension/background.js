@@ -401,6 +401,22 @@ async function context(tab, program) {
   return out;
 }
 
+// The toolbar icon opens the side panel (a persistent right pane), not a popup.
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+});
+chrome.sidePanel && chrome.sidePanel.setPanelBehavior &&
+  chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+
+// Keyboard shortcuts. "toggle-recording" stops a live recording here (no UI
+// needed); starting and "next-app" need the panel's current selection, so they
+// are forwarded to the open panel, which acts on them.
+chrome.commands.onCommand.addListener(async (name) => {
+  await ready;
+  if (name === "toggle-recording" && rec) { await endRecording(true); return; }
+  chrome.runtime.sendMessage({ type: "command", name }).catch(() => {});
+});
+
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   (async () => {
     await ready;
@@ -419,6 +435,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
           return reply({ ok: true });
         case "context":
           return reply({ ok: true, ...(await context(msg.tab, msg.program)) });
+        case "worklist":
+          return reply({ ok: true, worklist: await api("/api/recon/signup_worklist") });
         case "addAccount": {
           const c = await api(`/api/programs/${encodeURIComponent(msg.program)}/credentials`, {
             method: "POST", body: JSON.stringify({ domain: msg.domain, username: msg.username, password: msg.password, note: msg.note }),

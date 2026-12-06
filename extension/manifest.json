@@ -1,10 +1,21 @@
 {
   "manifest_version": 3,
   "name": "BOUNTEX Capture",
-  "version": "2.1.0",
-  "description": "Record your browsing into a BOUNTEX program as one of its test accounts: the traffic becomes evidence and your session is used by every task of the program.",
-  "permissions": ["debugger", "storage", "tabs", "identity", "alarms"],
+  "version": "2.2.0",
+  "description": "Record your browsing into a BOUNTEX program as one of its test accounts, and walk the recon signup worklist: the traffic becomes evidence and your session is used by every task of the program.",
+  "permissions": ["debugger", "storage", "tabs", "identity", "alarms", "sidePanel"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js" },
-  "action": { "default_popup": "popup.html", "default_title": "BOUNTEX Capture" }
+  "action": { "default_title": "BOUNTEX Capture" },
+  "side_panel": { "default_path": "popup.html" },
+  "commands": {
+    "toggle-recording": {
+      "suggested_key": { "default": "Ctrl+Shift+R" },
+      "description": "Start / stop recording the current tab"
+    },
+    "next-app": {
+      "suggested_key": { "default": "Ctrl+Shift+Y" },
+      "description": "Go to the next app in the signup worklist"
+    }
+  }
 }

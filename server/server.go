@@ -397,6 +397,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	agent.SetMailboxConfig(mailbox.ConfigFromEnv())
 	// bountyhound's recon_context script, for the agents' recon_context tool.
 	agent.SetReconConfig(os.Getenv("ARTEX_RECON_URL"), os.Getenv("ARTEX_RECON_TOKEN"))
+	SetSignupConfig(os.Getenv("ARTEX_SIGNUP_URL"), os.Getenv("ARTEX_SIGNUP_TOKEN"))
 	// The bountyhound recon webhook key (inbound_recon.go).
 	s.inboundSecret = strings.TrimSpace(os.Getenv("ARTEX_INBOUND_SECRET"))
 	// Startup env readers have now run (NewManager for the DSN, the LLM provider
@@ -1016,6 +1017,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/traffic/blob", s.getTrafficBlob)
 	mux.HandleFunc("POST /api/traffic/ingest", s.ingestTraffic)
 	mux.HandleFunc("GET /api/ext/context", s.extContext)
+	mux.HandleFunc("GET /api/recon/signup_worklist", s.extSignupWorklist)
 	mux.HandleFunc("POST /api/traffic/replay", s.replayTraffic)
 	mux.HandleFunc("POST /api/traffic/import/har", s.importTrafficHAR)
 	mux.HandleFunc("GET /api/traffic/export/har", s.exportTrafficHAR)

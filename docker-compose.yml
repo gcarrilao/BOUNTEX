@@ -80,6 +80,8 @@ services:
       # bountyhound's recon_context script (run_wait_result URL) and its scoped Windmill token
       ARTEX_RECON_URL: ${ARTEX_RECON_URL:-}
       ARTEX_RECON_TOKEN: ${ARTEX_RECON_TOKEN:-}
+      ARTEX_SIGNUP_URL: ${ARTEX_SIGNUP_URL:-}
+      ARTEX_SIGNUP_TOKEN: ${ARTEX_SIGNUP_TOKEN:-}
       ARTEX_MAILBOX_ALIAS: ${ARTEX_MAILBOX_ALIAS:-}
       ARTEX_MAILBOX_IMAP: ${ARTEX_MAILBOX_IMAP:-}
       # Untrusted-output boundary: on by default (empty = on); ARTEX_UNTRUSTED_BOUNDARY=0 in .env

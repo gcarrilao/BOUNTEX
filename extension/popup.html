@@ -33,6 +33,18 @@
     .warnbox { color: var(--warn); font-size: 12px; margin: 6px 0; }
     .hidden { display: none !important; }
     .pulse { animation: p 1.2s infinite; } @keyframes p { 50% { opacity: .35; } }
+    .wl { max-height: 320px; overflow-y: auto; margin-top: 4px; }
+    .wlprog { margin-top: 8px; }
+    .wlprog > b { font-size: 12px; }
+    .wlrow { display: flex; gap: 6px; align-items: center; padding: 4px 0; border-top: 1px solid var(--line); }
+    .wlrow .u { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+    .wlrow.done .u { opacity: .45; text-decoration: line-through; }
+    .badge { font-size: 10px; padding: 1px 5px; border-radius: 4px; font-weight: 700; }
+    .b-easy { background: #14532d; color: #86efac; } .b-captcha { background: #713f12; color: #fde047; }
+    .b-phone { background: #7c2d12; color: #fdba74; } .b-gated { background: #3a2d5c; color: var(--mut); }
+    .b-spa { background: #1e3a5f; color: #93c5fd; }
+    button.go { padding: 3px 7px; font-size: 11px; }
+    .kbd { font-size: 10px; color: var(--mut); }
   </style>
 </head>
 <body>
@@ -90,6 +102,17 @@
     </div>
     <div id="noTask" class="card hidden"><div class="mut">Esta pestaña no está en el scope de ningún programa. Elegí uno arriba, o grabá el tráfico sin programa.</div>
       <button id="startGlobal" style="width:100%;margin-top:8px">Grabar sin programa</button></div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <b>Registro pendiente (recon)</b>
+        <a id="wlReload">recargar</a>
+      </div>
+      <div class="kbd">Clic en “Ir” abre la app en esta pestaña para que te registres. <span class="kbd">Ctrl+Shift+Y</span> salta a la siguiente.</div>
+      <input id="wlFilter" placeholder="filtrar programa o URL…" />
+      <div id="wlMsg" class="mut"></div>
+      <div id="wl" class="wl"></div>
+    </div>
     <div id="last" class="mut"></div>
   </section>
 

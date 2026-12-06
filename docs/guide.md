@@ -264,6 +264,21 @@ that look like the same app. It runs bountyhound's `f/system/recon_context` Wind
 (a Windmill token whose only scope is `jobs:run:scripts:f/system/recon_context`). Unset, the tool answers that
 the pipeline is not connected. Recon-launched tasks point their agents at it in the description.
 
+**Signup worklist (`GET /api/recon/signup_worklist`).** The capture extension's side panel shows, per private
+program, the register URLs bountyhound found and how hard each is to sign up for (easy | captcha | phone | gated |
+spa). It proxies bountyhound's `f/system/signup_report`: set `ARTEX_SIGNUP_URL` (the script's `run_wait_result`
+URL) and `ARTEX_SIGNUP_TOKEN` (a Windmill token scoped only to `jobs:run:scripts:f/system/signup_report`). Behind
+`requireAuth`, so the operator's session is enough and no recon token reaches the browser. Unset, it returns 503.
+
+### Capture extension (side panel)
+
+The Chrome extension (`extension/`) opens as a **side panel** (persistent right pane), not a popup. It keeps the
+connect / program / test-account / record flow and adds the **signup worklist**: the apps to register at, from
+`/api/recon/signup_worklist`, each with an "Ir" button that loads it in the current tab so you log in by hand
+(captcha / 2FA included — never automated), and a checkbox to mark it done (kept in the browser). Shortcuts:
+`Ctrl+Shift+R` start/stop recording, `Ctrl+Shift+Y` jump to the next unregistered app. Recording still binds the
+session to the program and is used by every task launched from it.
+
 ### Evidence, not chat logs
 
 - **Recording MITM proxy** (`:8788`) with a generated CA: every Bash/HTTP tool call is traced, and

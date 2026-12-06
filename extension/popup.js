@@ -71,6 +71,7 @@ async function render() {
   }
   if (st.rec) return renderRec(st);
   if (!ctx) await loadContext("");
+  if (!wlLoaded) loadWorklist();                 // the signup worklist, once per open
   if (st.lastRun && st.lastRun.lastError) $("error").textContent = st.lastRun.lastError;
 }
 
@@ -154,8 +155,89 @@ async function start(account) {
 async function disconnect() {
   await send({ type: "disconnect" });
   ctx = null;
+  worklist = null; wlLoaded = false;
   render();
 }
+
+// ---------- signup worklist (from the recon pipeline) ----------
+let worklist = null;
+let wlDone = new Set();
+let wlLoaded = false;
+
+function easeBadge(signup) {
+  const label = { easy: "fácil", captcha: "captcha", phone: "teléfono", gated: "cerrado", spa: "SPA" }[signup] || signup;
+  return el("span", { class: "badge b-" + (signup || "gated") }, label);
+}
+
+async function navigate(url) {
+  const [t] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (t) await chrome.tabs.update(t.id, { url });
+}
+
+async function toggleDone(url, on) {
+  if (on) wlDone.add(url); else wlDone.delete(url);
+  await chrome.storage.local.set({ wlDone: [...wlDone] });
+  renderWorklist();
+}
+
+function allRows() {
+  const rows = [];
+  for (const p of (worklist && worklist.programs) || []) {
+    for (const r of p.register_urls || []) rows.push({ program: p.program, ...r });
+  }
+  return rows;
+}
+
+function renderWorklist() {
+  const box = $("wl");
+  box.replaceChildren();
+  if (!worklist) return;
+  const q = $("wlFilter").value.trim().toLowerCase();
+  let shown = 0;
+  for (const p of worklist.programs || []) {
+    const urls = (p.register_urls || []).filter((r) =>
+      !q || p.program.toLowerCase().includes(q) || (r.url || "").toLowerCase().includes(q));
+    if (!urls.length) continue;
+    box.append(el("div", { class: "wlprog" },
+      el("b", {}, p.program),
+      el("span", { class: "mut" }, `  ${p.easy || 0} fácil · ${p.spa || 0} SPA`)));
+    for (const r of urls) {
+      const done = wlDone.has(r.url);
+      shown++;
+      box.append(el("div", { class: "wlrow" + (done ? " done" : "") },
+        easeBadge(r.signup),
+        el("span", { class: "u", title: r.url }, r.url),
+        el("button", { class: "go", onclick: () => navigate(r.url) }, "Ir"),
+        el("input", { type: "checkbox", title: "ya registrada", ...(done ? { checked: "" } : {}),
+          onchange: (e) => toggleDone(r.url, e.target.checked) })));
+    }
+  }
+  const total = allRows().length;
+  $("wlMsg").textContent = `${total} URLs de registro en ${((worklist.programs) || []).length} programas · ${wlDone.size} marcadas${q ? ` · ${shown} en el filtro` : ""}`;
+}
+
+async function loadWorklist() {
+  $("wlMsg").textContent = "cargando…";
+  let stored;
+  ({ wlDone: stored = [] } = await chrome.storage.local.get("wlDone"));
+  wlDone = new Set(stored);
+  const out = await send({ type: "worklist" });
+  if (!out.ok) { $("wlMsg").textContent = out.error || "no disponible"; return; }
+  worklist = out.worklist || {};
+  wlLoaded = true;
+  renderWorklist();
+}
+
+async function nextApp() {
+  const next = allRows().find((r) => !wlDone.has(r.url));
+  if (next) await navigate(next.url);
+}
+
+$("wlReload").onclick = loadWorklist;
+$("wlFilter").oninput = renderWorklist;
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg && msg.type === "command" && msg.name === "next-app") nextApp();
+});
 
 $("connect").onclick = async () => {
   $("connect").disabled = true;
