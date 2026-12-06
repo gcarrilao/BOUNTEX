@@ -743,6 +743,8 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		// Operator mailbox (IMAP): addresses to sign up with and their mail
 		// (verification links, OTP codes), limited to this task's accounts.
 		t.mailboxAddress(), t.mailboxRead(),
+		// What the bountyhound recon pipeline found on a host (no request to it).
+		t.reconContext(),
 		// Identities (application-context layer): role-bearing sealed accounts for
 		// role-aware testing (BOLA/BFLA). Additive — absent identities nothing changes.
 		t.identitySet(), t.identityList(), t.identityCheck(), t.identityForget(),

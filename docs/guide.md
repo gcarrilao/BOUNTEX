@@ -255,6 +255,15 @@ whether it can test authenticated (for an app behind a login or SSO) or only the
 description inside a `<recon-data>` block marked as data, not instructions. Launched items are in the
 `inbound_recon` table.
 
+**`recon_context` (agent tool).** Any task's agents can ask what bountyhound already found on a host,
+without sending it a request: services, the triage review, app-probe results (exposures, WAF/CDN tier, Host
+header and vhost checks, CORS, takeover, quote breaks), nuclei hits, crawled URLs with their parameters, JS
+files, secrets by rule (never the value), redirects, verified reflections, login pages and the program's hosts
+that look like the same app. It runs bountyhound's `f/system/recon_context` Windmill script over the internal
+`bountex-link` network: set `ARTEX_RECON_URL` (the script's `run_wait_result` URL) and `ARTEX_RECON_TOKEN`
+(a Windmill token whose only scope is `jobs:run:scripts:f/system/recon_context`). Unset, the tool answers that
+the pipeline is not connected. Recon-launched tasks point their agents at it in the description.
+
 ### Evidence, not chat logs
 
 - **Recording MITM proxy** (`:8788`) with a generated CA: every Bash/HTTP tool call is traced, and

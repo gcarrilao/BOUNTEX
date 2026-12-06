@@ -77,6 +77,9 @@ services:
       ARTEX_MAILBOX_PASSWORD: ${ARTEX_MAILBOX_PASSWORD:-}
       # HMAC key of POST /inbound/recon (bountyhound recon webhook); empty = route off
       ARTEX_INBOUND_SECRET: ${ARTEX_INBOUND_SECRET:-}
+      # bountyhound's recon_context script (run_wait_result URL) and its scoped Windmill token
+      ARTEX_RECON_URL: ${ARTEX_RECON_URL:-}
+      ARTEX_RECON_TOKEN: ${ARTEX_RECON_TOKEN:-}
       ARTEX_MAILBOX_ALIAS: ${ARTEX_MAILBOX_ALIAS:-}
       ARTEX_MAILBOX_IMAP: ${ARTEX_MAILBOX_IMAP:-}
       # Untrusted-output boundary: on by default (empty = on); ARTEX_UNTRUSTED_BOUNDARY=0 in .env

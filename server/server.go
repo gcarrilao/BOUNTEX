@@ -395,6 +395,8 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	}
 	// The operator mailbox the agents read verification mails from.
 	agent.SetMailboxConfig(mailbox.ConfigFromEnv())
+	// bountyhound's recon_context script, for the agents' recon_context tool.
+	agent.SetReconConfig(os.Getenv("ARTEX_RECON_URL"), os.Getenv("ARTEX_RECON_TOKEN"))
 	// The bountyhound recon webhook key (inbound_recon.go).
 	s.inboundSecret = strings.TrimSpace(os.Getenv("ARTEX_INBOUND_SECRET"))
 	// Startup env readers have now run (NewManager for the DSN, the LLM provider
