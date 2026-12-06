@@ -171,7 +171,10 @@ function easeBadge(signup) {
 
 async function navigate(url) {
   const [t] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (t) await chrome.tabs.update(t.id, { url });
+  if (!t) return;
+  await chrome.tabs.update(t.id, { url });
+  tab = { ...t, url };            // resolve by the destination host
+  await loadContext("");         // auto-select the program whose scope holds it, so "Grabar" shows
 }
 
 async function toggleDone(url, on) {
