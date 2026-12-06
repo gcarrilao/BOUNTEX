@@ -244,7 +244,12 @@ definition does not cover the host either, it answers 422. A program created thi
 `scope_exact`: a host listed without `*.` is that host only (not its subdomains), and assets discovered later
 do not add domains to its egress scope, so the egress matches the platform's scope. Then it
 launches the task like **New task** would, named `recon: <host>`, without the target gate (no per-host
-approvals: the program scope is enforced by the egress) and with a 1h30 time limit. The description also says, from the
+approvals: the program scope is enforced by the egress) and with a 1h30 time limit.
+These tasks are **unattended**: no operator watches them, so they never wait for one. A loop guard (repeated
+probes with identical answers) closes the intent as exhausted instead of asking the operator, `ask_operator`
+answers by itself ("no operator: continue or record the block"), and when the planner is left waiting only for
+something a human would give (credentials, a decision) the task settles early as done with end reason
+`no_operator` instead of idling until the timeout. The description also says, from the
 program's data, whether it has test accounts or recorded sessions for that host, so the planner knows
 whether it can test authenticated (for an app behind a login or SSO) or only the pre-auth surface. The recon report travels in the task
 description inside a `<recon-data>` block marked as data, not instructions. Launched items are in the

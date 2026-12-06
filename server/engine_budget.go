@@ -66,7 +66,7 @@ func (e *Engine) budgetStop(ctx context.Context, t *Task) bool {
 	if l.BeginWrapup() {
 		log.Printf("[budget] task %s cannot afford another planner+worker cycle (planner estimate %d tokens / %d turns, worker estimate %d tokens / %d turns), forced wrap-up",
 			t.ID, st.PlannerEstimate.Tokens, st.PlannerEstimate.Turns, st.Estimate.Tokens, st.Estimate.Turns)
-		e.settleTask(ctx, t, true)
+		e.settleTask(ctx, t, settleBudget)
 	}
 	return true
 }

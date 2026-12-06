@@ -65,6 +65,11 @@ func (s *Server) toolAskOperator() actool.CoreTool {
 			if t == nil {
 				return actool.Errorf("Error: task not found"), nil
 			}
+			if s.m.TaskUnattended(taskID) {
+				node := ri.IntentID
+				s.engine.emitActivity(t, db.Activity{NodeID: &node, Kind: "text", Summary: "ask_operator (unattended task, answered automatically): " + firstLine(q, 200)})
+				return actool.Text("No operator watches this task: it was launched automatically and nobody will answer. Do not wait and do not pause. Continue without this input if you can; otherwise record what blocks you (and what would unblock it) as a fact and finish this intent, so the planner can choose other work or close the goal as blocked."), nil
+			}
 			att, err := stageAskOperatorImage(s.m.dir, ri.TaskID, ri.IntentID, req.ImagePath)
 			if err != nil {
 				return actool.Errorf("Error: " + err.Error()), nil

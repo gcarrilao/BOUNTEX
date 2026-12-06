@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -68,5 +69,31 @@ func TestSandboxWebFetchBlocksNonScopeIP(t *testing.T) {
 	}
 	if resOK.IsError || !strings.Contains(resOK.Flatten(), "LOCAL_CANARY_BODY") {
 		t.Fatalf("expected scoped WebFetch to succeed, got isError=%v text=%q", resOK.IsError, resOK.Flatten())
+	}
+}
+
+type unavailableRunner struct{}
+
+func (unavailableRunner) Exec(ctx context.Context, _ string, _ sandbox.ExecRequest) (sandbox.ExecResponse, error) {
+	return sandbox.ExecResponse{}, fmt.Errorf("%w: %v", sandbox.ErrRunnerUnavailable, ctx.Err())
+}
+
+func TestCancelledRunDoesNotPauseTheTask(t *testing.T) {
+	var paused []string
+	SetSandboxExecutor(&SandboxExecutor{Mode: sandbox.ModeRequired, Runner: unavailableRunner{},
+		OnUnavailable: func(id string, _ error) { paused = append(paused, id) }})
+	t.Cleanup(func() { SetSandboxExecutor(nil) })
+	base := WithSandboxRunInfo(context.Background(), SandboxRunInfo{TaskID: "7", TaskDir: t.TempDir()})
+
+	ctx, cancel := context.WithCancel(base)
+	cancel() // a loop guard or a pause cancelled the run
+	if _, err := ExecInSandbox(ctx, []string{"true"}, "", 1000, nil); err == nil {
+		t.Fatal("want the exec error back")
+	}
+	if len(paused) != 0 {
+		t.Fatalf("a cancelled run paused the task: %v", paused)
+	}
+	if _, err := ExecInSandbox(base, []string{"true"}, "", 1000, nil); err == nil || len(paused) != 1 {
+		t.Fatalf("a really unavailable runner must still pause the task: err=%v paused=%v", err, paused)
 	}
 }

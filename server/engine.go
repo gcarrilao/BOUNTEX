@@ -1212,6 +1212,13 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 			e.cancelExec(t.ID, agent.AbortGoalMet)
 		default:
 			log.Printf("[planner] task %s planning finished", t.ID)
+			// No operator will ever supply what a waiting planner needs: settle now
+			// instead of idling until the deadline.
+			if e.m != nil && e.m.TaskUnattended(t.ID) && e.inflightCount(t.ID) == 0 {
+				if st, perr := t.Store.PlanningProgress(ctx); perr == nil && st.State == "waiting" {
+					go e.settleTask(ctx, t, settleNoOperator)
+				}
+			}
 		}
 		// Record the post-round open-goal fingerprint for quiet-mode (#79):
 		// goals opened or closed by this round change it, so a later edge can
@@ -1548,6 +1555,22 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	// write (the fence would reject every write below).
 	if errors.Is(workCause, agent.AbortWorkClaimLost) {
 		log.Printf("[worker %s] task %s intent #%d claim lost to another worker, result discarded", name, t.ID, intent.ID)
+		return true
+	}
+	loopGuard := errors.Is(err, agent.ErrSweepLoopDetected) || errors.Is(workCause, agent.ErrSweepLoopDetected) ||
+		errors.Is(err, agent.ErrPollLoopDetected) || errors.Is(workCause, agent.ErrPollLoopDetected)
+	if loopGuard && e.m != nil && e.m.TaskUnattended(t.ID) {
+		// No operator to ask: close the intent and let the planner switch approach.
+		workCancel(agent.AbortOperatorHandoff)
+		e.emitActivity(t, db.Activity{
+			NodeID: &intent.ID, Worker: name, Kind: "result",
+			Summary: "(loop guard: repeated probes returned identical responses; no operator watches this automatic task, so the intent is closed as exhausted — plan a different hypothesis class instead of repeating it)",
+		})
+		if perr := t.Store.SettleIntentClaim(intent.ID, token, "exhausted"); perr != nil {
+			log.Printf("[worker %s] task %s intent #%d failed to close after a loop guard: %v", name, t.ID, intent.ID, perr)
+		}
+		e.touch(t.ID)
+		t.Notify()
 		return true
 	}
 	if errors.Is(err, agent.ErrSweepLoopDetected) || errors.Is(workCause, agent.ErrSweepLoopDetected) {

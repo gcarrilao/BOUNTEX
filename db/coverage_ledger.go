@@ -38,6 +38,10 @@ const (
 // per run: a revive to running clears it (ApplyTaskAdmission, SetStatus).
 const EndReasonBudget = "budget"
 
+// EndReasonNoOperator is the end_reason of an unattended task (launched by the
+// recon webhook) settled early because only operator-dependent work was left.
+const EndReasonNoOperator = "no_operator"
+
 // Ledger field limits (characters, after normalisation). Over a limit the write
 // is refused, never truncated.
 const (

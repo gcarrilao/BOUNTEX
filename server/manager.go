@@ -265,6 +265,8 @@ type DeleteTaskResult struct {
 // Manager owns the PostgreSQL data source (asset graph + every task's exploration
 // graph + config) and the in-memory set of task handles.
 type Manager struct {
+	// unattended caches the tasks known to run without an operator (TaskUnattended).
+	unattended  sync.Map
 	dir         string
 	pg          *pgdb.DB
 	assets      *pgdb.AssetStore
@@ -2210,4 +2212,24 @@ func (m *Manager) ExtendTaskTimeout(id string, addSeconds int) (int, int64, erro
 	}
 	m.mu.Unlock()
 	return newTimeout, dlUnix, nil
+}
+
+// TaskUnattended reports whether no operator watches the task: it was launched
+// by the recon webhook (inbound_recon). Such a task never waits for a human: loop
+// guards close the intent instead of asking, ask_operator answers by itself and
+// a planner left with only operator-dependent work settles the task. Only a true
+// answer is cached (the inbound row lands just after the task is created).
+func (m *Manager) TaskUnattended(id string) bool {
+	if v, ok := m.unattended.Load(id); ok {
+		return v.(bool)
+	}
+	tid, err := strconv.ParseInt(id, 10, 64)
+	if err != nil || m.pg == nil {
+		return false
+	}
+	var yes bool
+	if m.pg.QueryRow(`SELECT EXISTS (SELECT 1 FROM inbound_recon WHERE task_id=$1)`, tid).Scan(&yes) == nil && yes {
+		m.unattended.Store(id, true)
+	}
+	return yes
 }

@@ -208,6 +208,12 @@ func TestInboundReconFlow(t *testing.T) {
 	if len(info.ScopeDomains) != 1 || info.ScopeDomains[0] != "=app.inbound-exactco.test" {
 		t.Fatalf("task egress scope: %v", info.ScopeDomains)
 	}
+	if !s.m.TaskUnattended(out["task_id"].(string)) {
+		t.Fatal("a recon-launched task must be unattended")
+	}
+	if s.m.TaskUnattended("999999999") {
+		t.Fatal("an operator task must not be unattended")
+	}
 	if st, _ := s.m.pg.GetTask(etid); st == nil || st.TargetGate || st.PostExploitation || st.TimeoutSeconds != inboundTaskTimeout {
 		t.Fatalf("recon task must run without the gate and with the 1h30 bound: %+v", st)
 	}

@@ -215,7 +215,7 @@ func (e *Engine) deadlineCoordinator(ctx context.Context, t *Task) {
 			}
 			continue
 		}
-		e.settleTask(ctx, t, false)
+		e.settleTask(ctx, t, settleDeadline)
 		return
 	}
 }
@@ -223,13 +223,25 @@ func (e *Engine) deadlineCoordinator(ctx context.Context, t *Task) {
 // settleTask runs the ordered settle sequence once (§4 steps ①–⑥). budget = the
 // task run budget is exhausted (budget.go) instead of the deadline: same sequence,
 // the final round carries the budget wrap-up words.
-func (e *Engine) settleTask(ctx context.Context, t *Task, budget bool) {
+type settleWhy int
+
+const (
+	settleDeadline   settleWhy = iota // the task timeout
+	settleBudget                      // the run budget (budget.go)
+	settleNoOperator                  // an unattended task has only operator-dependent work left
+)
+
+func (e *Engine) settleTask(ctx context.Context, t *Task, why settleWhy) {
 	if !e.markSettling(t.ID) {
 		return
 	}
-	if budget {
+	budget := why == settleBudget
+	switch why {
+	case settleBudget:
 		log.Printf("[budget] task %s run budget exhausted, entering the settle sequence", t.ID)
-	} else {
+	case settleNoOperator:
+		log.Printf("[unattended] task %s has only operator-dependent work left, entering the settle sequence", t.ID)
+	default:
 		log.Printf("[deadline] task %s reached the timeout limit, entering the settle sequence", t.ID)
 	}
 
@@ -280,10 +292,16 @@ func (e *Engine) settleTask(ctx context.Context, t *Task, budget bool) {
 	// activity record, and stores tasks.end_reason=budget with the status (read back by
 	// the coverage ledger's completeness; cleared when a revive starts a new run).
 	status := "timeout"
-	if met {
-		status = "done"
+	if met || why == settleNoOperator {
+		status = "done" // nothing left this run can do; unmet goals stay unmet in the report
 	}
 	endReason := ""
+	if why == settleNoOperator {
+		endReason = db.EndReasonNoOperator
+		if t.Store != nil {
+			e.emitActivity(t, db.Activity{Worker: "system", Kind: "text", Summary: "No operator watches this automatic task and the remaining work needs one (credentials, a decision): task settled early"})
+		}
+	}
 	if budget {
 		endReason = db.EndReasonBudget
 		if t.Store != nil {

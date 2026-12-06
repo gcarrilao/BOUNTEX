@@ -117,7 +117,11 @@ func ExecInSandbox(ctx context.Context, argv []string, workingDir string, timeou
 		req.MITMCA = ex.MITMCA()
 	}
 	resp, err := ex.Runner.Exec(ctx, info.TaskID, req)
-	if err != nil && sandbox.IsUnavailable(err) && ex.OnUnavailable != nil {
+	// A run whose own context was cancelled (a loop guard stopped the intent, a
+	// pause, a kill) fails its in-flight HTTP call too; the client reports that
+	// as an unreachable runner, but the runner is fine and pausing the whole task
+	// for it left recon tasks paused until their deadline.
+	if err != nil && ctx.Err() == nil && sandbox.IsUnavailable(err) && ex.OnUnavailable != nil {
 		ex.OnUnavailable(info.TaskID, err)
 	}
 	return resp, err
