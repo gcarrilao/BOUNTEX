@@ -162,7 +162,6 @@ async function disconnect() {
 // ---------- signup worklist (from the recon pipeline) ----------
 let worklist = null;
 let wlOutcome = {};          // url -> { status, note }
-let wlMode = "pick";         // "pick" | "all" (grabar todo: auto-advance on finish)
 let wlCurrent = null;        // url of the app currently being worked / recorded
 let wlLoaded = false;
 
@@ -198,7 +197,6 @@ async function setOutcome(url, status, note) {
   else wlOutcome[url] = { status, note: note || "" };
   await chrome.storage.local.set({ wlOutcome });
   renderWorklist();
-  if (status && wlMode === "all") await nextApp();   // resolve one -> jump to the next
 }
 
 async function onOutcomePick(url, status) {
@@ -256,27 +254,13 @@ function renderWorklist() {
   $("wlMsg").textContent = `${rows.length} URLs \u00b7 ${grab} grabadas \u00b7 ${failed} no se pudo \u00b7 ${pend} pendientes${q ? ` \u00b7 ${shown} en filtro` : ""}`;
 }
 
-function syncModeUI() {
-  $("wlMode").textContent = wlMode === "all" ? "modo: grabar todo" : "modo: pick";
-  $("wlMode").className = wlMode === "all" ? "modeon" : "";
-  show("wlModeHint", wlMode === "all");
-}
-
-async function setMode(m) {
-  wlMode = m;
-  await chrome.storage.local.set({ wlMode });
-  syncModeUI();
-}
-
 async function loadWorklist() {
   $("wlMsg").textContent = "cargando\u2026";
-  const stored = await chrome.storage.local.get(["wlOutcome", "wlDone", "wlMode"]);
+  const stored = await chrome.storage.local.get(["wlOutcome", "wlDone"]);
   wlOutcome = stored.wlOutcome || {};
   if (!stored.wlOutcome && Array.isArray(stored.wlDone)) {        // migrate old done checkboxes
     for (const u of stored.wlDone) wlOutcome[u] = { status: "grabada", note: "" };
   }
-  wlMode = stored.wlMode === "all" ? "all" : "pick";
-  syncModeUI();
   const out = await send({ type: "worklist" });
   if (!out.ok) { $("wlMsg").textContent = out.error || "no disponible"; return; }
   worklist = out.worklist || {};
@@ -301,7 +285,6 @@ $("wlProvision").onclick = async () => {
   render();
 };
 $("wlFilter").oninput = renderWorklist;
-$("wlMode").onclick = () => setMode(wlMode === "all" ? "pick" : "all");
 chrome.runtime.onMessage.addListener((msg) => {
   if (msg && msg.type === "command" && msg.name === "next-app") nextApp();
 });
@@ -317,13 +300,7 @@ $("connect").onclick = async () => {
 };
 $("server").addEventListener("keydown", (e) => e.key === "Enter" && $("connect").click());
 $("program").onchange = () => loadContext($("program").value || "-");
-$("stop").onclick = async () => {
-  await send({ type: "stop" });
-  ctx = null;
-  const advance = wlMode === "all" && wlCurrent && !wlOutcome[wlCurrent];
-  await render();                                              // back to the idle view
-  if (advance) await setOutcome(wlCurrent, "grabada", "");     // finishing resolves it and jumps to the next
-};
+$("stop").onclick = async () => { await send({ type: "stop" }); ctx = null; render(); };
 $("open").onclick = () => chrome.tabs.create({ url: consoleURL() });
 $("startNoAcct").onclick = () => start(null);
 $("startGlobal").onclick = () => start(null);

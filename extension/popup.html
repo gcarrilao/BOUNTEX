@@ -42,8 +42,6 @@
     .wlrow.skip .u { opacity: .6; color: var(--warn); }
     .wlrow.cur { background: rgba(107,52,219,.18); border-radius: 4px; }
     .wlrow select.oc { width: auto; max-width: 160px; font-size: 10px; padding: 2px 4px; margin: 0; }
-    #wlMode { cursor: pointer; }
-    #wlMode.modeon { color: var(--ok); font-weight: 700; }
     .badge { font-size: 10px; padding: 1px 5px; border-radius: 4px; font-weight: 700; }
     .b-easy { background: #14532d; color: #86efac; } .b-captcha { background: #713f12; color: #fde047; }
     .b-phone { background: #7c2d12; color: #fdba74; } .b-gated { background: #3a2d5c; color: var(--mut); }
@@ -111,9 +109,8 @@
     <div class="card">
       <div class="row" style="justify-content:space-between">
         <b>Registro pendiente (recon)</b>
-        <span><a id="wlMode">modo: pick</a> · <a id="wlProvision">crear programas</a> · <a id="wlReload">recargar</a></span>
+        <span><a id="wlProvision">crear programas</a> · <a id="wlReload">recargar</a></span>
       </div>
-      <div id="wlModeHint" class="kbd hidden">Grabar todo: al <b>detener</b> una grabación se marca “grabada” y salta sola a la siguiente app. Si no se pudo, elegí el motivo en el desplegable (OTP, pago, email…).</div>
       <div class="kbd">Clic en “Ir” abre la app y selecciona su programa (si el host está en un scope), para que aparezca “Grabar”. <span class="kbd">Alt+Shift+Y</span> salta a la siguiente.</div>
       <input id="wlFilter" placeholder="filtrar programa o URL…" />
       <div id="wlMsg" class="mut"></div>

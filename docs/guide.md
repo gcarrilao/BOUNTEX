@@ -288,11 +288,9 @@ connect / program / test-account / record flow and adds the **signup worklist**:
 "Grabar" appears (recording stays manual). Shortcuts:
 `Alt+Shift+R` start/stop recording, `Alt+Shift+Y` jump to the next unregistered app.
 
-Two modes (toggle in the worklist header): **pick** (work any app you click) and **grabar todo / record-all**
-(finishing a recording with Detener marks that app "grabada" and auto-advances to the next pending one). Each app
-carries an **outcome** instead of a plain done tick — "grabada" or a reason it could not be captured
+Each app carries an **outcome** instead of a plain done tick — "grabada" or a reason it could not be captured
 (OTP/phone, paid registration, email/sales contact required, captcha, no self-service registration, or a free-text
-"otro") — so the worklist doubles as a log. Outcomes and the mode are kept in the browser (chrome.storage.local). Recording still binds the
+"otro") — so the worklist doubles as a log. Outcomes are kept in the browser (chrome.storage.local). Recording still binds the
 session to the program and is used by every task launched from it.
 
 ### Evidence, not chat logs
