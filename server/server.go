@@ -413,6 +413,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	go s.discoverEmptyMCPsOnStartup()
 	s.restoreTaskRuntimes()
 	go s.reconcileConcurrency()
+	go s.reconProvisionLoop(ctx) // auto-create programs from the recon pipeline
 	s.startTaskArchiveWorker()
 	s.wireInterceptReviewer() // LLM fallback approval: commands that hit no interception rule go to the model for judgment
 	return s
@@ -1018,6 +1019,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/traffic/ingest", s.ingestTraffic)
 	mux.HandleFunc("GET /api/ext/context", s.extContext)
 	mux.HandleFunc("GET /api/recon/signup_worklist", s.extSignupWorklist)
+	mux.HandleFunc("POST /api/recon/provision", s.extReconProvision)
 	mux.HandleFunc("POST /api/traffic/replay", s.replayTraffic)
 	mux.HandleFunc("POST /api/traffic/import/har", s.importTrafficHAR)
 	mux.HandleFunc("GET /api/traffic/export/har", s.exportTrafficHAR)

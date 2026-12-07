@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "BOUNTEX Capture",
-  "version": "2.2.1",
+  "version": "2.3.0",
   "description": "Record your browsing into a BOUNTEX program as one of its test accounts, and walk the recon signup worklist: the traffic becomes evidence and your session is used by every task of the program.",
   "permissions": ["debugger", "storage", "tabs", "identity", "alarms", "sidePanel"],
   "host_permissions": ["<all_urls>"],

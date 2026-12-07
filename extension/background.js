@@ -437,6 +437,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
           return reply({ ok: true, ...(await context(msg.tab, msg.program)) });
         case "worklist":
           return reply({ ok: true, worklist: await api("/api/recon/signup_worklist") });
+        case "provision":
+          return reply({ ok: true, result: await api("/api/recon/provision", { method: "POST", body: "{}" }) });
         case "addAccount": {
           const c = await api(`/api/programs/${encodeURIComponent(msg.program)}/credentials`, {
             method: "POST", body: JSON.stringify({ domain: msg.domain, username: msg.username, password: msg.password, note: msg.note }),

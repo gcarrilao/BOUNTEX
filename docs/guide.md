@@ -270,13 +270,23 @@ spa). It proxies bountyhound's `f/system/signup_report`: set `ARTEX_SIGNUP_URL` 
 URL) and `ARTEX_SIGNUP_TOKEN` (a Windmill token scoped only to `jobs:run:scripts:f/system/signup_report`). Behind
 `requireAuth`, so the operator's session is enough and no recon token reaches the browser. Unset, it returns 503.
 
+**Auto-provision programs (`POST /api/recon/provision`).** BOUNTEX creates a program (company) for every private
+program the recon pipeline reports with a login/register surface, named after its H1 handle, with its **in-scope
+domains** (the includes from bountyhound's `scope_rules`). It runs on its own: a bulk pass ~2 min after startup,
+then every 30 min, so a program that newly gains a signup surface appears by itself. The extension's "crear
+programas" button triggers a pass on demand and reports counts. Idempotent (a name that already exists is left
+untouched, so operator edits are never overwritten). Reuses `ARTEX_SIGNUP_URL/TOKEN`. **Excludes are not
+provisioned yet**: a BOUNTEX exclusion collapses to the registrable domain, so bountyhound's host-level
+out-of-scope entries would over-exclude — host-level exclusions are a follow-up.
+
 ### Capture extension (side panel)
 
 The Chrome extension (`extension/`) opens as a **side panel** (persistent right pane), not a popup. It keeps the
 connect / program / test-account / record flow and adds the **signup worklist**: the apps to register at, from
 `/api/recon/signup_worklist`, each with an "Ir" button that loads it in the current tab so you log in by hand
-(captcha / 2FA included — never automated), and a checkbox to mark it done (kept in the browser). Shortcuts:
-`Ctrl+Shift+R` start/stop recording, `Ctrl+Shift+Y` jump to the next unregistered app. Recording still binds the
+(captcha / 2FA included — never automated), and a checkbox to mark it done (kept in the browser). Clicking "Ir" also re-resolves the tab so the program whose scope holds the host is auto-selected and
+"Grabar" appears (recording stays manual). Shortcuts:
+`Alt+Shift+R` start/stop recording, `Alt+Shift+Y` jump to the next unregistered app. Recording still binds the
 session to the program and is used by every task launched from it.
 
 ### Evidence, not chat logs

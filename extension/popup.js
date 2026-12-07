@@ -237,6 +237,15 @@ async function nextApp() {
 }
 
 $("wlReload").onclick = loadWorklist;
+$("wlProvision").onclick = async () => {
+  $("wlMsg").textContent = "creando programas en BOUNTEX…";
+  const out = await send({ type: "provision" });
+  if (!out.ok) { $("wlMsg").textContent = out.error || "no se pudo"; return; }
+  const r = out.result || {};
+  $("wlMsg").textContent = `creados ${r.created || 0} · ya existían ${r.existed || 0} · ${r.scope_added || 0} reglas de scope`;
+  ctx = null; wlLoaded = false;        // re-read context + worklist with the new programs
+  render();
+};
 $("wlFilter").oninput = renderWorklist;
 chrome.runtime.onMessage.addListener((msg) => {
   if (msg && msg.type === "command" && msg.name === "next-app") nextApp();
