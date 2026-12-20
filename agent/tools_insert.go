@@ -757,6 +757,10 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		// Role-aware access-control (P3): replay a request as several identities and
 		// measure each response against the owner's; the worker judges and records.
 		t.authzMatrix(),
+		// AUTH phase output contract: record the program's verified auth/reauth/
+		// refresh methods (a discriminating liveness oracle + a verified recipe) so
+		// recon and pentest reuse them instead of re-discovering auth.
+		t.recordAuth(),
 		// Candidate mining (P4): rank captured endpoints worth an authz sweep, each
 		// with a sample_seq to feed authz_matrix.
 		t.authzCandidates(),

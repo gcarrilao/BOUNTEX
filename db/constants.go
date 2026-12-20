@@ -58,3 +58,10 @@ const FactSubtypeTargetFingerprint = "target_fingerprint"
 // FactSubtypeDiscoveryCoverage tags kind=fact nodes storing a verified
 // 5-part discovery quality artifact written via record_coverage.
 const FactSubtypeDiscoveryCoverage = "discovery_coverage"
+
+// FactSubtypeAuthArtifact tags kind=fact nodes storing a verified auth-phase
+// artifact (the program's login/reauth/refresh methods, a discriminating
+// liveness oracle, TTL and a verified reauth recipe) written via record_auth.
+// Recon and pentest read these to reuse the auth methods instead of
+// re-discovering them (zero schema migration; stored as a fact subtype).
+const FactSubtypeAuthArtifact = "auth_artifact"
