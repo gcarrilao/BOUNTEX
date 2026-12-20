@@ -212,6 +212,37 @@ auth is a phase.
   with operator CAPTCHA/OTP tap, headless replay), session rules, under-TTL
   scheduling. Completes hands-off keep-alive.
 
+## Next to add (backlog)
+
+Ordered roughly by value/effort. The contract, the reuse block and the binding
+auth gate are shipped; these close the loop.
+
+1. **Auto-mint identity on capture ("record as `<name>`").** Today the extension
+   only dumps traffic; identity minting lives inside the agent, so an operator must
+   hunt the `from_seq` by hand. Instead: label a capture with an identity name, and
+   on ingest BOUNTEX detects the session material (session cookie / bearer),
+   **mints a program-level identity and runs `identity_check`** against the oracle —
+   the capture *is* the auth bootstrap, zero seq-hunting. (Operator-requested.)
+2. **Explicit per-goal `phase` tag** (recon/pentest), launcher-seeded, so those
+   phases are gate-ready too. The auth phase already binds via `inferAuthPhase`;
+   recon/pentest tagging lets the on-launch planner seed and advance them cleanly.
+3. **Program-level shared context.** Identities and the `AuthArtifact` readable
+   across tasks (today `getCompleteAuthArtifact` / `authPhaseBlock` read the task's
+   own graph, so reuse is within one task). This is what makes capture→auth feed
+   every later recon/pentest task of the program.
+4. **`pentest → auth` feedback edge** (S2): on a 401 / `auth_check` flip mid-sweep,
+   fire the reauth recipe; if it fails, reopen the `AuthArtifact`.
+5. **`auth-fact → pentest-candidate` edge** (S2): the auth legs (login, refresh,
+   reset, sso) auto-feed `authz_matrix` — the auth recon doubles as attack surface.
+6. **APK / mobile HITL auth branch.** For programs whose web login is
+   CAPTCHA/SMS/device-walled (the Sephora failure mode), capture the authenticated
+   session from the **mobile app** instead: proxy an instrumented device / APK, the
+   operator clears the login once on the phone, and BOUNTEX ingests the mobile
+   session as the `AuthArtifact` (same contract, different capture source). The
+   HITL/APK branch the north-star names, made concrete.
+7. **P2b reauth macro + scheduler** (S3): browser login record/replay with
+   under-TTL keep-alive, so sessions stay live hands-off.
+
 ## Non-goals
 
 - No new evidence store, no new graph tables — `phase` is an attribute, handoffs
