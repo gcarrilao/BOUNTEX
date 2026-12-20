@@ -134,6 +134,16 @@ thing federation would have cost us.
   re-auth + sweep, native checks/detectors parity. *Deferred; not needed for
   the core bounty loop.*
 
+## Phased orchestration (the triple graph)
+
+This doc designs the **engines** (identity · session · macro · appmodel · authz).
+Sequencing them into a staged `auth → recon → pentest` hunt that hands structured
+context between phases through the exploration graph is designed separately in
+[`triple-graph.md`](triple-graph.md): a `phase` attribute on goals, `AuthArtifact`
+/ `DiscoveryArtifact` readiness gates as *soft* priority priors (additive, never
+limiting — scope stays the only veto), anchored cross-phase handoffs, and a
+`pentest → auth` reauth feedback edge.
+
 ## Wiring into the agent (so the planner can drive it)
 
 Expose P0–P3 as ARTEX agent tools (same names as OpenProxy) + HTTP API routes +
