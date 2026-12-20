@@ -1,6 +1,7 @@
 # Triple graph: phased hunt (auth · recon · pentest) over one exploration graph — design
 
-**Status:** proposed · **Date:** 2026-12-20 · **Owner:** TBD ·
+**Status:** in progress — S0 done, S1 contract shipped (phase attribute + phase-advance
+next) · **Date:** 2026-12-20 · **Owner:** Francisco Carrilao ·
 **Builds on:** [`app-context-layer.md`](app-context-layer.md), `specs/P0-identities.md`,
 `specs/P2-sessions-and-macros.md`, `specs/P3-authz-matrix.md`, `specs/P4-appmodel.md`
 
@@ -93,6 +94,55 @@ One **program-level** exploration graph (not three graphs). Add:
        (soft gate = priority prior, never a veto · scope is the only hard boundary)
 ```
 
+## On-launch phase sequencing (the scan entry point)
+
+What "launch a scan" means concretely, and how `auth → recon → pentest` runs itself.
+
+**One graph, a phase-advancing planner.** Launching a scan on a program seeds a
+single `goal[phase=auth]` (plus the "bootstrap from traffic" instruction). The
+planner gains one rule: each round it reads the readiness artifacts and, when one
+greens, **emits the next phase's goals**, anchored to what the finished phase
+produced. No external scheduler — phase advance is just another planner edge.
+
+```
+launch(program)
+  └─ seed goal[phase=auth]
+        AuthArtifact green      →  planner emits goal[phase=recon]    (anchored to the identity)
+        DiscoveryArtifact green →  planner emits goal[phase=pentest]  (anchored to recon facts)
+```
+
+**Bootstrap = "traffic as base, else invent" — per phase.** Each phase prefers the
+cheap evidence it already has and falls back to active work only when it must:
+
+| Phase | Traffic present → base | No traffic → *invente roman invente* |
+|---|---|---|
+| **auth** | `identity_set{from_seq}` from a captured logged-in exchange; map legs from it | browse the login page + read JS; **if no session and no account, call `bounty-enroller` to mint a test-account**, then capture its session |
+| **recon** | seed endpoints/operations from captured exchanges | active discovery — ffuf/wordlists + JS endpoint mining |
+| **pentest** | replay captured authed exchanges across identities | drive the mapped operations with the established identity |
+
+The auth fallback is the important one: its "else" branch is the **bounty-enroller**.
+If nothing is captured and no identity exists, auth does not stall on a human — it
+asks the enroller to create a test account, then records the resulting session as the
+`AuthArtifact`. The loop closes itself: `enroller → session → AuthArtifact → recon →
+pentest`. (The HITL/APK branch stays for programs the enroller cannot pass —
+CAPTCHA/SMS — where the operator clears the login once; see the `app-context-layer.md`
+north-star.)
+
+**The asymmetry — not all gates are equal.**
+- `auth → recon` is a **near-hard** gate for the *authenticated* surface: you cannot
+  test what you cannot see logged in. *Anonymous* recon still runs in parallel from
+  launch — auth only gates the authed view.
+- `recon → pentest` is **soft**: a high-confidence, high-value endpoint (an auth leg
+  like `refresh`/`resetPassword`, an obvious IDOR) jumps the queue and is pentested
+  before recon "finishes"; `DiscoveryArtifact` green just lifts the down-weight on the
+  bulk of pentest intents.
+
+**Reuse is a read, not a re-run.** recon and pentest never re-discover auth. Before a
+phase touches authed surface it calls `getCompleteAuthArtifact(host)` (already in
+`agent/auth_gate.go`) and replays with that identity via `X-Bountex-Identity`. The
+`AuthArtifact` is the contract between phases; discovering it once is the whole reason
+auth is a phase.
+
 ## What I would add (beyond a linear pipeline)
 
 1. **Feedback edge `pentest → auth` (the loop that makes it hands-off).** P2a can
@@ -139,14 +189,22 @@ One **program-level** exploration graph (not three graphs). Add:
 
 ## Build order (zero-risk first, nothing destabilized)
 
-- **S0 — prototype the auth brain in `bounty-enroller` (no ARTEX risk).** On a real
-  captured HAR, prototype the **JS session-machinery detector + reauth-recipe
-  emitter**: read JS+traffic → locate refresh, estimate TTL, emit a declarative
-  recipe → verify by replay against `auth_check`. Proves addition #3 and the
-  `AuthArtifact` core before touching the orchestrator.
-- **S1 — graph `phase` + `AuthArtifact` (ARTEX branch).** Add the `phase` attribute
-  and the `AuthArtifact` readiness gate as a *soft* prior (reuse the
-  `DiscoveryArtifact` pattern). No hard gating; measure queue reordering only.
+- **S0 — prototype the auth brain in `bounty-enroller` (no ARTEX risk). ✅ DONE, then
+  superseded.** `enroller/authbrain.py` proved the discovery → recipe → gate → verify
+  pipeline on **live zapier** (located refresh, estimated TTL, emitted a recipe,
+  verified by replay, discriminated a real liveness oracle from a false one). Its
+  lesson: keep the *deterministic output + verifier*, but move **discovery into
+  agents** — the deterministic regex heuristic is retired; agents read the JS and
+  reason, only the `AuthArtifact` schema and the gate stay deterministic.
+- **S1 — `AuthArtifact` contract + `record_auth` + `auth-recon` skill. ✅ SHIPPED &
+  deployed** (branch `feat/auth-phase`): `agent/auth_gate.go` (6-check gate +
+  `getCompleteAuthArtifact` reuse channel), `agent/auth_ledger.go` (`record_auth`,
+  human-gated write), `skills/auth-recon/SKILL.md`. Validated on a real zapier task
+  (14 legs, discriminating oracle, hitl refresh, 7-day TTL). **Remaining in S1:** the
+  `phase` attribute on `goal` nodes, the **phase-advance planner rule** (emit the next
+  phase's goals when a readiness artifact greens), and the **reuse call sites** that
+  actually call `getCompleteAuthArtifact` from recon/pentest. No hard gating — soft
+  prior only; measure queue reordering.
 - **S2 — promote the detector + wire the feedback edge.** Land the JS detector as
   P4-JS, fire P2a reauth on the `pentest → auth` trigger, add the
   `auth-fact → pentest-candidate` edge.
