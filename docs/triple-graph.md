@@ -242,6 +242,11 @@ auth gate are shipped; these close the loop.
    HITL/APK branch the north-star names, made concrete.
 7. **P2b reauth macro + scheduler** (S3): browser login record/replay with
    under-TTL keep-alive, so sessions stay live hands-off.
+8. **Windmill policy integration.** A Windmill module fetches the program's policy
+   (scope, rules, exclusions) and feeds it to the hunt as context, so the agent
+   reasons from the real in-scope boundary instead of a hand-written scope line.
+   (Operator-requested; pairs with the context-driven goal — the policy is context,
+   not a category list.)
 
 ## Non-goals
 
