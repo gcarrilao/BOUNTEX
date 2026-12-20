@@ -643,6 +643,11 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 	budgetRound := budgetRoundFrom(ctx)
 	situational += tsx.coverageLedgerBlock(tc.Final || budgetRound.WrapUp, env)
 	situational += tsx.operationsBlock(env)
+	// Auth-phase readiness (soft prior): when a verified AuthArtifact exists, tell the
+	// planner to reuse the established identity for recon/pentest and treat the auth
+	// legs as attack surface, instead of re-discovering the session. Empty until the
+	// AUTH phase greens, so auth work keeps its natural priority. See docs/triple-graph.md.
+	situational += tsx.authPhaseBlock(env)
 	// The main run directory <workDir>/tasks/<taskID>/main; create it first.
 	taskDir := ensureRunDir(p.workDir, taskID, 0)
 	ctx = intercept.WithReviewContext(ctx, taskDir, intercept.ReviewBackground{})

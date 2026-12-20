@@ -186,6 +186,38 @@ func getCompleteAuthArtifact(ts *db.ExplorationStore, host string) (AuthArtifact
 	return AuthArtifact{}, false
 }
 
+// listCompleteAuthArtifacts returns every verified, complete AuthArtifact in the
+// task graph (one per host, last writer wins), so the planner can present the
+// established sessions that recon and pentest should reuse instead of
+// re-discovering. Order is first-seen host order; it is a read, never a gate.
+func listCompleteAuthArtifacts(ts *db.ExplorationStore) []AuthArtifact {
+	if ts == nil {
+		return nil
+	}
+	nodes, err := ts.ListByKind(db.KindFact, 500)
+	if err != nil {
+		return nil
+	}
+	byHost := map[string]AuthArtifact{}
+	var order []string
+	for _, n := range nodes {
+		art, ok := decodeAuthArtifactNode(n)
+		if !ok || len(art.MissingChecks()) != 0 {
+			continue
+		}
+		k := authHostKey(art.Host)
+		if _, seen := byHost[k]; !seen {
+			order = append(order, k)
+		}
+		byHost[k] = art
+	}
+	out := make([]AuthArtifact, 0, len(order))
+	for _, k := range order {
+		out = append(out, byHost[k])
+	}
+	return out
+}
+
 func recordAuthArtifactFact(ts *db.ExplorationStore, intentID int64, art AuthArtifact) (int64, error) {
 	if ts == nil {
 		return 0, nil
