@@ -1639,6 +1639,13 @@ func (t *ToolSet) proveGoal() actool.CoreTool {
 			if err != nil || goalNode == nil || goalNode.Kind != db.KindGoal {
 				return actool.Errorf("goal_id must be a goal node of this task (related-task goals are read-only)"), nil
 			}
+			// AUTH-phase gate (deterministic): an auth-phase goal cannot close until a
+			// complete AuthArtifact is recorded via record_auth — the planner's judgement
+			// never substitutes for the contract. Mirrors the discovery-coverage guard on
+			// route-exhaustion claims. See docs/triple-graph.md.
+			if goalPhase(goalNode) == phaseAuth && !hasCompleteAuthArtifact(t.ts, "") {
+				return actool.Errorf(fmt.Sprintf("prove_goal refused: goal %d is an AUTH-phase goal and cannot close until a complete AuthArtifact is recorded with record_auth. All six checks must pass: (a) login_legs, (b) session_material, (c) a discriminating liveness_oracle (2xx authed, different status anon), (d) a refresh recipe that is verified or hitl_required, (e) ttl_seconds, (f) js_reviewed. Mint/confirm the identity (identity_set + identity_check) and call record_auth; the goal stays open until the artifact exists.", goal)), nil
+			}
 			// Task-local only: evidence from a linked/source task must never close this task's goal.
 			evidenceNode, err := t.ts.GetNode(ev)
 			if err != nil || evidenceNode == nil || (evidenceNode.Kind != db.KindFact && evidenceNode.Kind != db.KindFinding) {
