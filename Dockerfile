@@ -301,6 +301,9 @@ RUN groupadd --gid 10001 artex-exec \
        --shell /usr/sbin/nologin artex-exec
 # Binary compiled from source in the build stage above.
 COPY --from=build /out/artex /app/artex
+# Canonical-app map: collapses sibling zones/brands of one app onto a single key
+# so a reused auth recipe crosses them (config.CanonicalAppsPath reads it from /app).
+COPY canonical_apps.json /app/canonical_apps.json
 # Daemon startup script: relaunches the process after a crash and forwards SIGTERM
 # to artex — docker stop only signals PID 1; without forwarding, artex never receives it,
 # cannot shut down gracefully, and is hard-killed by SIGKILL after 10 seconds.
