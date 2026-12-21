@@ -248,6 +248,47 @@ auth gate are shipped; these close the loop.
    (Operator-requested; pairs with the context-driven goal — the policy is context,
    not a category list.)
 
+## Autonomous relogin & the `wait` primitive
+
+**Root cause (task 35, the overnight run).** The hunt ran the full 8h but produced
+only one low finding, because the authenticated cross-identity surface — where the
+value is — went dark. The chain, from the logs:
+
+1. A worker exercised `/api/logout` (legit — testing the logout leg), which revoked
+   owner's session jti. Fine in principle: a dead session should be recoverable.
+2. The agent **already had everything to recover it**: `mailbox_read` (IMAP) is in
+   `WorkerTools()` for every phase, reading the Gmail that receives both the
+   `+zapier@gmail.com` and the `@wearehackerone.com`-forwarded mail. It **discovered
+   the relogin flow itself** and **read the emailed sign-in code** (`"4434 7109"`).
+3. It failed on **cooldown timing only**: Zapier's login emails an 8–9 digit code with
+   a `resend_available_in` / `sent_recently` cooldown. The agent submitted the code
+   **8s after login** (before the cooldown) → rejected → never retried. Over the night
+   owner/attacker sessions stayed dead → no two-identity authz testing.
+
+So the fix is **not** a structured relogin recipe, not a new email tool, and **not**
+forbidding `/api/logout` (that would cage the agent, against the context-driven
+principle). The agent discovers and drives the relogin by itself. The one thing it
+lacks is a way to **wait**.
+
+**The gap.** There is no generic "pause N seconds" primitive. `wait_for_lease`
+(tools.go) waits server-side, but only for a host's mutation lease — and its own doc
+frames it as the alternative to "sleeping in Bash", because Bash `sleep` is discouraged
+and the worker's Bash sandbox is intermittently unavailable (22 denied Bash calls that
+night). So the agent had no clean way to honor a cooldown between two tool calls.
+
+**The fix — one small, agent-driven primitive: `wait(seconds)`.** A server-side sleep
+tool, sibling to `wait_for_lease`, bounded (e.g. default 60s, cap 300s). The agent —
+which already assembles the relogin — simply spaces its own steps:
+
+> trigger login → `wait(75)` → `mailbox_read` the code → submit once with the same
+> cookie chain → verify the oracle → `record_auth`; on `429`/captcha, `wait` and
+> back off within its own attempt budget.
+
+Nothing about the relogin is hardcoded: the agent keeps deciding when to relogin, for
+which identity, and how. We only hand it the missing primitive. Pairs with backlog #3
+(program-level reuse, so relogin only fires on a genuinely dead session) and #7 (a
+scheduler can call the same agent path to keep sessions warm under TTL).
+
 ## Non-goals
 
 - No new evidence store, no new graph tables — `phase` is an attribute, handoffs
