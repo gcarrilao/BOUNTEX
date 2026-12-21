@@ -289,6 +289,47 @@ which identity, and how. We only hand it the missing primitive. Pairs with backl
 (program-level reuse, so relogin only fires on a genuinely dead session) and #7 (a
 scheduler can call the same agent path to keep sessions warm under TTL).
 
+### Reusable auth: recipe + deterministic executor + rebuild
+
+Decided after the task-35 post-mortem. Determinism goes **per layer**: the LLM is weak
+at mechanics/timing (where 35 broke), strong at reading a changed flow.
+
+**The recipe — declarative data in the `AuthArtifact`, not a script.** Minimal, and
+generic over challenge types so the agent can rebuild it:
+
+```
+challenge:   email_code | totp | sms | device_confirm | http_replay | oauth
+login:       { method, url, body_template, csrf:{source_url,cookie,header}, cookie_chain }
+code_source: { via: mailbox, subject_match, regex, mailbox_alias }   # email_code/sms
+cooldown:    { field: resend_available_in|sent_recently, min_wait_s, max_attempts }
+submit:      { method, url, field, reuse_cookie_chain: true }
+oracle:      { url, authed_status, anon_status, identity_field }
+verified: bool   hitl_required: bool
+```
+
+**The executor — an agent-invoked tool `identity_relogin(identity)`** (sibling to
+`identity_refresh`; the agent decides *when*, the mechanics run *inside*):
+1. trigger login (fresh CSRF from `csrf.source_url`);
+2. `wait(cooldown.min_wait_s)` — honor the cooldown deterministically (the 35 bug);
+3. fetch the code via `code_source` (`mailbox_read`, subject+regex);
+4. submit with the **same cookie chain**;
+5. on 429 / captcha → `wait` + bounded retry (`max_attempts`);
+6. verify `oracle` (authed + anon control) → record/refresh the identity.
+Returns the live identity or a **precise structured failure**.
+
+**Rebuild on structural drift.** If a step fails structurally (login 404, csrf source
+gone, challenge changed, oracle shape changed), the executor returns
+`recipe_stale:{step, observed}`. The agent re-derives the recipe from fresh traffic/JS
+(the auth-recon it already does), writes the new recipe to the `AuthArtifact`, and
+retries. The recipe is **cache-and-refresh, never frozen** — self-healing.
+
+**The risk to watch:** a too-rigid recipe schema becomes a frozen script in disguise
+and blocks rebuild. Keep it declarative and the executor generic over `challenge`.
+
+**Build order:** `wait(seconds)` first (the shared primitive) → `identity_relogin`
+executor over the recipe → the `recipe_stale` rebuild path. Reuse (backlog #3) means it
+only fires on a genuinely dead session.
+
 ## Non-goals
 
 - No new evidence store, no new graph tables — `phase` is an attribute, handoffs
