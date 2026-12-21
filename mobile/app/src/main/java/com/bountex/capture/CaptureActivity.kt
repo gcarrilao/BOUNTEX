@@ -13,6 +13,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONArray
@@ -86,6 +87,12 @@ class CaptureActivity : AppCompatActivity() {
     }
 
     private fun setStatus(s: String) = runOnUiThread { status.text = s }
+
+    /** Prominent result: status line + a long Toast, so it is never missed. */
+    private fun done(s: String) = runOnUiThread {
+        status.text = s
+        Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+    }
 
     private fun loadPrograms() {
         setStatus("Cargando programas ...")
@@ -227,13 +234,13 @@ class CaptureActivity : AppCompatActivity() {
         val cid = accountIds[aPos]
         val url = web.url
         if (url.isNullOrBlank() || !url.startsWith("http")) {
-            setStatus("Primero navegá al sitio y logueate.")
+            done("Primero navegá al sitio y logueate.")
             return
         }
         CookieManager.getInstance().flush()
         val cookie = CookieManager.getInstance().getCookie(url)
         if (cookie.isNullOrBlank()) {
-            setStatus("No hay cookies en esta página. ¿Estás logueado?")
+            done("No hay cookies en esta página. ¿Estás logueado?")
             return
         }
         val ua = web.settings.userAgentString
@@ -252,15 +259,13 @@ class CaptureActivity : AppCompatActivity() {
                 val ingested = resp.optInt("ingested")
                 val identity = resp.optString("identity", "")
                 val idErr = resp.optString("identity_error", "")
-                setStatus(buildString {
-                    append("✅ Enviado. exchanges=$ingested")
-                    if (identity.isNotEmpty()) append("\nsesión ligada a: $identity")
-                    if (idErr.isNotEmpty()) append("\n⚠ $idErr")
-                    if (identity.isEmpty() && idErr.isEmpty())
-                        append("\n(ojo: el host quizá no está en el scope del programa)")
+                done(when {
+                    identity.isNotEmpty() -> "✅ Sesión CAPTURADA y ligada a: $identity ($ingested exchange)"
+                    idErr.isNotEmpty() -> "⚠ Enviado pero sin sesión: $idErr"
+                    else -> "⚠ Enviado ($ingested exchange) pero no se ligó sesión — ¿el host está en el scope del programa?"
                 })
             } catch (e: Exception) {
-                setStatus("Falló el envío: ${e.message}")
+                done("Falló el envío: ${e.message}")
             }
         }
     }
