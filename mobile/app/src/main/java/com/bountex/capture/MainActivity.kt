@@ -44,6 +44,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.pickCert).setOnClickListener { pickCert() }
         findViewById<Button>(R.id.testConn).setOnClickListener { testConn() }
         findViewById<Button>(R.id.connect).setOnClickListener { startConnect() }
+        findViewById<Button>(R.id.capture).setOnClickListener {
+            if (!BountexApi.isConnected()) { status.text = "Conectate a BOUNTEX primero." }
+            else startActivity(Intent(this, CaptureActivity::class.java))
+        }
         render()
     }
 

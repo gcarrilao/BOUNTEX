@@ -24,5 +24,10 @@
             android:name=".OAuthWebViewActivity"
             android:exported="false"
             android:label="Conectar a BOUNTEX" />
+
+        <activity
+            android:name=".CaptureActivity"
+            android:exported="false"
+            android:label="Capturar cuenta" />
     </application>
 </manifest>

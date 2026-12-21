@@ -1,0 +1,217 @@
+package com.bountex.capture
+
+import android.annotation.SuppressLint
+import android.os.Bundle
+import android.view.View
+import android.webkit.CookieManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.Spinner
+import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.concurrent.thread
+
+/**
+ * Stage 3: capture a logged-in session into BOUNTEX, the mobile twin of the
+ * extension's recording. Pick a program + test account, log in to the target in
+ * the in-app WebView (HITL — you clear CAPTCHA/SMS yourself), then "Capturar":
+ * we read the WebView cookies and POST one in-scope exchange carrying the Cookie
+ * to /api/traffic/ingest, which binds the session to the account for every task.
+ */
+class CaptureActivity : AppCompatActivity() {
+
+    private lateinit var programSpinner: Spinner
+    private lateinit var accountSpinner: Spinner
+    private lateinit var urlInput: EditText
+    private lateinit var web: WebView
+    private lateinit var status: TextView
+
+    private var programIds = listOf<String>()
+    private var accountIds = listOf<Long>()
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_capture)
+        BountexApi.load(this)
+
+        programSpinner = findViewById(R.id.programSpinner)
+        accountSpinner = findViewById(R.id.accountSpinner)
+        urlInput = findViewById(R.id.urlInput)
+        web = findViewById(R.id.webview)
+        status = findViewById(R.id.captureStatus)
+
+        web.settings.javaScriptEnabled = true
+        web.settings.domStorageEnabled = true
+        web.webViewClient = WebViewClient()
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
+
+        findViewById<Button>(R.id.goBtn).setOnClickListener { loadUrl() }
+        findViewById<Button>(R.id.newAccountBtn).setOnClickListener { newAccount() }
+        findViewById<Button>(R.id.captureBtn).setOnClickListener { capture() }
+
+        programSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                if (pos in programIds.indices) loadAccounts(programIds[pos])
+            }
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+
+        loadPrograms()
+    }
+
+    private fun setStatus(s: String) = runOnUiThread { status.text = s }
+
+    private fun loadPrograms() {
+        setStatus("Cargando programas ...")
+        thread {
+            try {
+                val j = JSONObject(BountexApi.apiGet(this, "/api/ext/context?url="))
+                val arr = j.optJSONArray("programs") ?: JSONArray()
+                val labels = ArrayList<String>()
+                val ids = ArrayList<String>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    ids.add(o.getString("id"))
+                    labels.add("${o.optString("name")} (${o.getString("id")})")
+                }
+                runOnUiThread {
+                    programIds = ids
+                    programSpinner.adapter = ArrayAdapter(
+                        this, android.R.layout.simple_spinner_dropdown_item, labels
+                    )
+                    status.text = "Elegí programa y cuenta, logueate en el sitio y tocá Capturar sesión."
+                }
+            } catch (e: Exception) {
+                setStatus("Error cargando programas: ${e.message}")
+            }
+        }
+    }
+
+    private fun loadAccounts(programId: String) {
+        thread {
+            try {
+                val j = JSONObject(BountexApi.apiGet(this, "/api/ext/context?program=$programId"))
+                val arr = j.optJSONArray("accounts") ?: JSONArray()
+                val labels = ArrayList<String>()
+                val ids = ArrayList<Long>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    ids.add(o.getLong("id"))
+                    val sess = if (o.has("identity")) " ·✓sesión" else ""
+                    labels.add("${o.optString("username", "cuenta ${o.getLong("id")}")}$sess")
+                }
+                runOnUiThread {
+                    accountIds = ids
+                    accountSpinner.adapter = ArrayAdapter(
+                        this, android.R.layout.simple_spinner_dropdown_item,
+                        if (labels.isEmpty()) listOf("(sin cuentas — creá una)") else labels
+                    )
+                }
+            } catch (e: Exception) {
+                setStatus("Error cargando cuentas: ${e.message}")
+            }
+        }
+    }
+
+    private fun loadUrl() {
+        var u = urlInput.text.toString().trim()
+        if (u.isEmpty()) return
+        if (!u.startsWith("http")) u = "https://$u"
+        web.loadUrl(u)
+    }
+
+    private fun newAccount() {
+        val pos = programSpinner.selectedItemPosition
+        if (pos !in programIds.indices) { setStatus("Elegí un programa primero."); return }
+        val pid = programIds[pos]
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+        }
+        val domain = EditText(this).apply { hint = "dominio (ej. zapier.com)" }
+        val user = EditText(this).apply { hint = "usuario / email" }
+        val pass = EditText(this).apply { hint = "password" }
+        val note = EditText(this).apply { hint = "nota (ej. victim / attacker)" }
+        listOf(domain, user, pass, note).forEach { box.addView(it) }
+        AlertDialog.Builder(this)
+            .setTitle("Nueva cuenta de prueba")
+            .setView(box)
+            .setPositiveButton("Crear") { _, _ ->
+                thread {
+                    try {
+                        val body = JSONObject()
+                            .put("domain", domain.text.toString().trim())
+                            .put("username", user.text.toString().trim())
+                            .put("password", pass.text.toString())
+                            .put("note", note.text.toString().trim())
+                            .toString()
+                        BountexApi.apiPost(this, "/api/programs/$pid/credentials", body)
+                        setStatus("Cuenta creada.")
+                        loadAccounts(pid)
+                    } catch (e: Exception) {
+                        setStatus("No pude crear la cuenta: ${e.message}")
+                    }
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun capture() {
+        val pPos = programSpinner.selectedItemPosition
+        val aPos = accountSpinner.selectedItemPosition
+        if (pPos !in programIds.indices) { setStatus("Elegí un programa."); return }
+        if (aPos !in accountIds.indices) { setStatus("Elegí (o creá) una cuenta."); return }
+        val pid = programIds[pPos]
+        val cid = accountIds[aPos]
+        val url = web.url
+        if (url.isNullOrBlank() || !url.startsWith("http")) {
+            setStatus("Primero navegá al sitio y logueate.")
+            return
+        }
+        CookieManager.getInstance().flush()
+        val cookie = CookieManager.getInstance().getCookie(url)
+        if (cookie.isNullOrBlank()) {
+            setStatus("No hay cookies en esta página. ¿Estás logueado?")
+            return
+        }
+        val ua = web.settings.userAgentString
+        setStatus("Enviando sesión a BOUNTEX ...")
+        thread {
+            try {
+                val headers = JSONObject().put("Cookie", cookie).put("User-Agent", ua)
+                val ex = JSONObject()
+                    .put("method", "GET").put("url", url).put("status", 200)
+                    .put("requestHeaders", headers).put("responseHeaders", JSONObject())
+                val body = JSONObject()
+                    .put("program", pid).put("credential_id", cid)
+                    .put("exchanges", JSONArray().put(ex))
+                    .toString()
+                val resp = JSONObject(BountexApi.apiPost(this, "/api/traffic/ingest", body))
+                val ingested = resp.optInt("ingested")
+                val identity = resp.optString("identity", "")
+                val idErr = resp.optString("identity_error", "")
+                setStatus(buildString {
+                    append("✅ Enviado. exchanges=$ingested")
+                    if (identity.isNotEmpty()) append("\nsesión ligada a: $identity")
+                    if (idErr.isNotEmpty()) append("\n⚠ $idErr")
+                    if (identity.isEmpty() && idErr.isEmpty())
+                        append("\n(ojo: el host quizá no está en el scope del programa)")
+                })
+            } catch (e: Exception) {
+                setStatus("Falló el envío: ${e.message}")
+            }
+        }
+    }
+}
