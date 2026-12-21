@@ -218,6 +218,56 @@ func listCompleteAuthArtifacts(ts *db.ExplorationStore) []AuthArtifact {
 	return out
 }
 
+// getProgramAuthArtifact returns the most recent complete AuthArtifact recorded
+// for host by ANY task (program-level reuse via a cross-exploration read), so a
+// new task re-establishes the identity from the verified recipe instead of
+// re-discovering auth. host must be concrete; "" returns none.
+func getProgramAuthArtifact(ts *db.ExplorationStore, host string) (AuthArtifact, bool) {
+	if ts == nil {
+		return AuthArtifact{}, false
+	}
+	key := authHostKey(host)
+	if key == "" {
+		return AuthArtifact{}, false
+	}
+	nodes, err := ts.ListFactsBySubtypeHost(db.FactSubtypeAuthArtifact, key, 50)
+	if err != nil {
+		return AuthArtifact{}, false
+	}
+	for _, n := range nodes { // newest first
+		art, ok := decodeAuthArtifactNode(n)
+		if !ok || len(art.MissingChecks()) != 0 {
+			continue
+		}
+		return art, true
+	}
+	return AuthArtifact{}, false
+}
+
+// SeedReusableAuthArtifact copies the program's most recent complete AuthArtifact
+// for host into ts (a new task's graph) when ts does not already hold a complete
+// one for that host, so recon/pentest reuse the verified recipe — re-establishing
+// the identity from it — instead of re-discovering auth. Returns a one-line summary
+// when something was seeded. The live SESSION is never copied (sessions are
+// task-scoped and short-lived); only the verified recipe travels, and the agent
+// re-hydrates the identity from it. Exported for the server's task-seed step.
+func SeedReusableAuthArtifact(ts *db.ExplorationStore, host string) (string, bool) {
+	if ts == nil {
+		return "", false
+	}
+	if _, have := getCompleteAuthArtifact(ts, host); have {
+		return "", false // this task already recorded its own
+	}
+	art, ok := getProgramAuthArtifact(ts, host)
+	if !ok {
+		return "", false
+	}
+	if _, err := recordAuthArtifactFact(ts, 0, art); err != nil {
+		return "", false
+	}
+	return fmt.Sprintf("%s [reused] %s", authHostKey(art.Host), art.CompactSummary()), true
+}
+
 func recordAuthArtifactFact(ts *db.ExplorationStore, intentID int64, art AuthArtifact) (int64, error) {
 	if ts == nil {
 		return 0, nil

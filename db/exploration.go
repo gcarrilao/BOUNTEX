@@ -843,6 +843,25 @@ WHERE exploration_id=$1 AND kind=$2 ORDER BY id DESC LIMIT $3`, s.expID, kind, l
 	return scanNodes(rows)
 }
 
+// ListFactsBySubtypeHost returns fact nodes from EVERY exploration (all tasks),
+// not just this one, whose JSONB payload has the given subtype and host, newest
+// first. It is deliberately NOT exploration-scoped: it powers program-level reuse,
+// where a new task reads a prior task's verified AuthArtifact for the same host
+// instead of re-discovering auth. host should be the normalized host key.
+func (s *ExplorationStore) ListFactsBySubtypeHost(subtype, host string, limit int) ([]*Node, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := s.db.Query(`SELECT `+nodeCols+` FROM exploration_nodes
+WHERE kind=$1 AND payload->>'subtype'=$2 AND payload->>'host'=$3
+ORDER BY id DESC LIMIT $4`, KindFact, subtype, host, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanNodes(rows)
+}
+
 // ListByKindPage returns one newest-first page of nodes of a kind for reverse
 // pagination: up to `limit` nodes with id < `before` (before<=0 = the newest page).
 // hasMore reports whether still-older nodes exist, so a client (e.g. the worker

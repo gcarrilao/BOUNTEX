@@ -33,7 +33,9 @@ func (t *ToolSet) authPhaseBlock(env dataEnvelope) string {
 	fmt.Fprintf(&b, "\n\n[Auth phase — %d established session(s) to REUSE, not re-discover] "+
 		"For each host below the AUTH phase is complete: send requests as the named identity with the "+
 		"X-Bountex-Identity header (recon maps the authed surface, pentest runs authz_matrix as it), and on a "+
-		"401/expiry call identity_refresh before re-discovering. Prefer recon/pentest directions on these hosts "+
+		"401/expiry call identity_refresh before re-discovering. If the identity is not live yet (a recipe REUSED "+
+		"from a prior task — no session minted in this task), re-establish it first from the recipe "+
+		"(identity_set/identity_refresh, or relogin with the task credentials) before reusing. Prefer recon/pentest directions on these hosts "+
 		"over re-mapping the login. The auth legs (login, refresh, reset, sso/oauth) are themselves premium "+
 		"pentest targets — auth bypass, token leakage, account takeover — so feed them to authz_matrix.", len(arts))
 	lines := make([]string, 0, len(arts))

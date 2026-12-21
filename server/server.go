@@ -2236,6 +2236,13 @@ func (s *Server) seed(t *Task, text string) {
 		}
 	}
 	log.Printf("[seed] task %s: target site %s", t.ID, u)
+	// Program-level auth reuse (#3): if another task of this program already recorded
+	// a verified AuthArtifact for this host, copy its recipe into the new task's graph
+	// so recon/pentest re-establish the identity from it instead of re-discovering
+	// auth. Only the recipe travels, never the live session; best-effort.
+	if summary, seeded := agent.SeedReusableAuthArtifact(t.Store, host); seeded {
+		log.Printf("[seed] task %s: reused program AuthArtifact for %s: %s", t.ID, host, summary)
+	}
 	// No Notify here: whether the first round fires is decided solely by engine.Run's HasActiveIntent (seed-intent tasks
 	// skip the first round). seed runs before Run; a Notify here would buffer into the channel and be consumed when plannerLoop
 	// starts, bypassing Run's gate → seed tasks would wrongly fire a first round.
