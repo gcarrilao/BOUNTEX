@@ -30,12 +30,14 @@ class CaptureActivity : AppCompatActivity() {
 
     private lateinit var programSpinner: Spinner
     private lateinit var accountSpinner: Spinner
+    private lateinit var targetSpinner: Spinner
     private lateinit var urlInput: EditText
     private lateinit var web: WebView
     private lateinit var status: TextView
 
     private var programIds = listOf<String>()
     private var accountIds = listOf<Long>()
+    private var targetUrls = listOf<String>()
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,6 +47,7 @@ class CaptureActivity : AppCompatActivity() {
 
         programSpinner = findViewById(R.id.programSpinner)
         accountSpinner = findViewById(R.id.accountSpinner)
+        targetSpinner = findViewById(R.id.targetSpinner)
         urlInput = findViewById(R.id.urlInput)
         web = findViewById(R.id.webview)
         status = findViewById(R.id.captureStatus)
@@ -61,7 +64,20 @@ class CaptureActivity : AppCompatActivity() {
 
         programSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                if (pos in programIds.indices) loadAccounts(programIds[pos])
+                if (pos in programIds.indices) {
+                    loadAccounts(programIds[pos])
+                    loadTargets(programIds[pos])
+                }
+            }
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+
+        targetSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                if (pos in targetUrls.indices) {
+                    urlInput.setText(targetUrls[pos])
+                    web.loadUrl(targetUrls[pos])
+                }
             }
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
@@ -119,6 +135,40 @@ class CaptureActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) {
                 setStatus("Error cargando cuentas: ${e.message}")
+            }
+        }
+    }
+
+    private fun loadTargets(programId: String) {
+        thread {
+            try {
+                val j = JSONObject(BountexApi.apiGet(this, "/api/programs/$programId"))
+                val arr = j.optJSONArray("scope") ?: JSONArray()
+                val urls = LinkedHashSet<String>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val kind = o.optString("kind")
+                    val host = o.optString("domain")
+                        .ifEmpty { o.optString("value") }
+                        .ifEmpty { o.optString("raw") }
+                        .trim()
+                    if (host.isEmpty()) continue
+                    when {
+                        host.startsWith("http") -> urls.add(host)
+                        kind == "root_domain" || kind == "subdomain" ||
+                            (host.contains(".") && !host.contains(" ")) -> urls.add("https://$host")
+                    }
+                }
+                val list = urls.toList()
+                runOnUiThread {
+                    targetUrls = list
+                    targetSpinner.adapter = ArrayAdapter(
+                        this, android.R.layout.simple_spinner_dropdown_item,
+                        if (list.isEmpty()) listOf("(sin targets en el scope)") else list
+                    )
+                }
+            } catch (e: Exception) {
+                setStatus("Error cargando targets: ${e.message}")
             }
         }
     }
