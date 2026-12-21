@@ -36,7 +36,10 @@ object BountexApi {
     fun load(ctx: Context) {
         val p = prefs(ctx)
         alias = p.getString("alias", null)
-        alias?.let { http = Mtls.client(ctx, it) }
+        // Do NOT build the mTLS client here: reading the KeyChain private key
+        // blocks and must never run on the main thread. It is built lazily in
+        // client() from a background thread on first use.
+        http = null
         val cid = p.getString("clientId", null)
         val acc = p.getString("access", null)
         val ref = p.getString("refresh", null)
@@ -46,7 +49,8 @@ object BountexApi {
     fun setAlias(ctx: Context, a: String?) {
         alias = a
         prefs(ctx).edit().putString("alias", a).apply()
-        http = if (a.isNullOrBlank()) null else Mtls.client(ctx, a)
+        // Rebuilt lazily on first background use (never read the key on main thread).
+        http = null
     }
 
     fun aliasSet() = !alias.isNullOrBlank()
