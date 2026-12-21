@@ -24,7 +24,14 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:text="Probar conexión" />
+        android:text="Probar conexión (mTLS)" />
+
+    <Button
+        android:id="@+id/connect"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Conectar a BOUNTEX (OAuth)" />
 
     <TextView
         android:id="@+id/status"

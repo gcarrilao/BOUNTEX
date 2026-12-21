@@ -1,75 +1,123 @@
 package com.bountex.capture
 
-import android.content.SharedPreferences
+import android.content.Intent
 import android.os.Bundle
 import android.security.KeyChain
 import android.widget.Button
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import okhttp3.Request
 import kotlin.concurrent.thread
 
 /**
- * Stage 1: prove mTLS works from inside the APK.
- * Pick the client certificate (installed in the Android KeyChain), then hit the
- * BOUNTEX OAuth discovery endpoint over mTLS and show the result. Everything else
- * (OAuth connect, capture, notifications) builds on this working.
+ * Stage 2: connect to BOUNTEX over OAuth 2.1 + PKCE (same flow as the extension).
+ *   pick cert -> probe (mTLS) -> Conectar (register/authorize/token) -> Conectado.
  */
 class MainActivity : AppCompatActivity() {
 
-    private val base = "https://vmi1472707.contaboserver.net:8444"
-    private lateinit var prefs: SharedPreferences
     private lateinit var status: TextView
+
+    // Pending PKCE state across the authorize WebView round-trip.
+    private var pendingClientId: String? = null
+    private var pendingVerifier: String? = null
+    private var pendingState: String? = null
+
+    private val oauth = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val data = res.data
+        if (data == null) { setStatus("Conexión cancelada."); return@registerForActivityResult }
+        val err = data.getStringExtra("error")
+        val code = data.getStringExtra("code")
+        val state = data.getStringExtra("state")
+        when {
+            err != null -> setStatus("Autorización rechazada: $err")
+            state != pendingState -> setStatus("Respuesta OAuth inválida (state no coincide).")
+            code.isNullOrBlank() -> setStatus("No volvió el code de autorización.")
+            else -> finishConnect(code)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        prefs = getSharedPreferences("bountex", MODE_PRIVATE)
         status = findViewById(R.id.status)
+        BountexApi.load(this)
         findViewById<Button>(R.id.pickCert).setOnClickListener { pickCert() }
         findViewById<Button>(R.id.testConn).setOnClickListener { testConn() }
+        findViewById<Button>(R.id.connect).setOnClickListener { startConnect() }
         render()
     }
 
+    private fun setStatus(s: String) = runOnUiThread { status.text = s }
+
     private fun render() {
-        val a = prefs.getString("alias", null)
-        status.text = if (a == null)
-            "Sin certificado.\nTocá \"Elegir certificado mTLS\" (antes instalalo en Ajustes → Seguridad → Instalar certificado → Certificado de usuario para VPN y apps)."
-        else
-            "Certificado: $a\nListo. Tocá \"Probar conexión\"."
+        status.text = buildString {
+            append(if (BountexApi.aliasSet()) "Certificado: ✅\n" else "Certificado: ✗ (elegilo)\n")
+            append(if (BountexApi.isConnected()) "BOUNTEX: conectado ✅" else "BOUNTEX: sin conectar")
+        }
     }
 
     private fun pickCert() {
         KeyChain.choosePrivateKeyAlias(this, { alias ->
             runOnUiThread {
-                if (alias != null) {
-                    prefs.edit().putString("alias", alias).apply()
-                    render()
-                } else {
-                    status.text = "No elegiste ningún certificado."
-                }
+                if (alias != null) { BountexApi.setAlias(this, alias); render() }
+                else status.text = "No elegiste ningún certificado."
             }
         }, null, null, null, -1, null)
     }
 
     private fun testConn() {
-        val alias = prefs.getString("alias", null)
-        if (alias == null) { status.text = "Primero elegí el certificado."; return }
-        status.text = "Probando $base ..."
+        if (!BountexApi.aliasSet()) { status.text = "Primero elegí el certificado."; return }
+        status.text = "Probando mTLS ..."
         thread {
             val msg = try {
-                val client = Mtls.client(this, alias)
-                val req = Request.Builder()
-                    .url("$base/.well-known/oauth-authorization-server")
-                    .header("User-Agent", "BountexCapture/0.1 (Android)")
-                    .build()
-                client.newCall(req).execute().use { r ->
-                    "Conexión OK: HTTP ${r.code}\nmTLS andando ✅"
+                val code = BountexApi.probeStatus(this, "/.well-known/oauth-authorization-server")
+                "mTLS OK (HTTP $code)"
+            } catch (e: Exception) {
+                "Falló: ${e.message}"
+            }
+            setStatus(msg)
+        }
+    }
+
+    private fun startConnect() {
+        if (!BountexApi.aliasSet()) { status.text = "Primero elegí el certificado."; return }
+        status.text = "Registrando cliente OAuth ..."
+        thread {
+            try {
+                val clientId = BountexApi.register(this)
+                val verifier = BountexApi.randomVerifier()
+                val state = BountexApi.randomState()
+                pendingClientId = clientId
+                pendingVerifier = verifier
+                pendingState = state
+                val url = BountexApi.authorizeUrl(clientId, BountexApi.challenge(verifier), state)
+                runOnUiThread {
+                    val i = Intent(this, OAuthWebViewActivity::class.java)
+                    i.putExtra("url", url)
+                    i.putExtra("alias", BountexApi.currentAlias())
+                    status.text = "Autorizá en la pantalla de BOUNTEX ..."
+                    oauth.launch(i)
                 }
             } catch (e: Exception) {
-                "Falló: ${e.javaClass.simpleName}: ${e.message}"
+                setStatus("No pude iniciar la conexión: ${e.message}")
             }
-            runOnUiThread { status.text = msg }
+        }
+    }
+
+    private fun finishConnect(code: String) {
+        setStatus("Obteniendo token ...")
+        val clientId = pendingClientId
+        val verifier = pendingVerifier
+        if (clientId == null || verifier == null) { setStatus("Estado de conexión perdido, probá de nuevo."); return }
+        thread {
+            try {
+                BountexApi.exchangeCode(this, clientId, code, verifier)
+                setStatus("Conectado a BOUNTEX ✅")
+            } catch (e: Exception) {
+                setStatus("Falló el token: ${e.message}")
+            } finally {
+                pendingClientId = null; pendingVerifier = null; pendingState = null
+            }
         }
     }
 }
