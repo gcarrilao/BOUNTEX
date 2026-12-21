@@ -255,6 +255,23 @@ auth gate are shipped; these close the loop.
    an auth task that establishes a new surface seeds a recon task. Builds on #3 (the
    shared context is the medium) and pairs with the `pentest→auth` / `auth-fact→
    pentest-candidate` edges (S2). (Operator-requested.)
+10. **Declarative auth-flow pattern library (cross-program priors) + shape dispatch.**
+    Two layers of one idea. (a) *Shape dispatch:* the reauth executor dispatches on the
+    recorded `AuthArtifact` shape — `refresh=http_replay` → replay keep-alive;
+    `refresh=relogin,challenge=email_otp` → mailbox+`wait` relogin; `hitl_required` →
+    operator/browser-macro; a recorded `signup_otp` flow → mint accounts — i.e. "use
+    the AuthArtifact according to how it turned out" (behavior is data, not fixed code).
+    (b) *Pattern library:* accumulate what auth recon learns across programs as
+    declarative flow patterns (csrf double-submit/header, jwt-refresh, auth headers,
+    login, email/SMS OTP, signup-OTP, oauth/pkce) that the agent matches observed
+    traffic+JS against to RECOGNIZE a flow fast, then fills program params and VERIFIES
+    against the live oracle. **Critical guardrail (same as context-over-categories): a
+    pattern is a recognition accelerator, never ground truth — an unverified prior is a
+    hypothesis the oracle must confirm.** Two tiers: the per-program `AuthArtifact`
+    (verified instance, #3) and this cross-program layer, which **emerges** from
+    accumulated artifacts (extract, don't hand-author). The `signup-OTP` pattern folds
+    the enroller's account-minting into the same library (the "else invent" bootstrap
+    branch). (Operator-requested.)
 
 ## Autonomous relogin & the `wait` primitive
 
