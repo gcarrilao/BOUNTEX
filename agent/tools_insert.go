@@ -754,6 +754,10 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		// Keep-alive (P2a): re-establish a role's session headlessly by replaying a
 		// captured login request and harvesting the fresh cookies.
 		t.identityRefresh(),
+		// Server-side timed pause: honor an external cooldown (login code
+		// resend_available_in, 429 back-off) without a Bash sleep — the timing the
+		// agent could not keep in task 35's ad-hoc relogin.
+		t.wait(),
 		// Role-aware access-control (P3): replay a request as several identities and
 		// measure each response against the owner's; the worker judges and records.
 		t.authzMatrix(),

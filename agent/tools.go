@@ -2997,3 +2997,43 @@ func (t *ToolSet) waitForLease() actool.CoreTool {
 			return jsonResult(res)
 		})
 }
+
+// wait sleeps server-side for a bounded duration (no network, cancels with the
+// task's context) so a worker can honor an EXTERNAL cooldown without a Bash sleep
+// (discouraged, and the worker sandbox is intermittently unavailable). Its reason
+// for existing: a relogin must wait out the login code's resend_available_in /
+// sent_recently window before submitting the emailed code, and back off after a
+// 429 — the exact timing the agent could not honor in task 35. Unlike
+// wait_for_lease (which waits on a host's mutation lease), this is a plain timed
+// pause the agent controls.
+func (t *ToolSet) wait() actool.CoreTool {
+	return readTool("wait",
+		"Pause server-side for a bounded number of seconds (no network, cancels with the task). Use it to honor an external cooldown — e.g. wait out a login code's resend_available_in/sent_recently window before submitting the code, or back off after a 429 — instead of a Bash sleep. Default 30s, cap 300s.",
+		obj(map[string]any{
+			"seconds": intp("seconds to pause (default 30, max 300)"),
+			"reason":  str("optional: why you are waiting, e.g. 'login code resend cooldown'"),
+		}),
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
+			var a struct {
+				Seconds int    `json:"seconds"`
+				Reason  string `json:"reason"`
+			}
+			if err := json.Unmarshal(in, &a); err != nil {
+				return actool.Errorf("invalid input: " + err.Error()), nil
+			}
+			secs := a.Seconds
+			if secs <= 0 {
+				secs = 30
+			}
+			if secs > 300 {
+				secs = 300
+			}
+			start := time.Now()
+			select {
+			case <-time.After(time.Duration(secs) * time.Second):
+				return jsonResult(map[string]any{"waited_s": secs, "reason": a.Reason})
+			case <-ctx.Done():
+				return jsonResult(map[string]any{"waited_s": int(time.Since(start).Seconds()), "cancelled": true, "reason": a.Reason})
+			}
+		})
+}
