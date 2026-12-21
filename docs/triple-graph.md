@@ -247,6 +247,14 @@ auth gate are shipped; these close the loop.
    reasons from the real in-scope boundary instead of a hand-written scope line.
    (Operator-requested; pairs with the context-driven goal — the policy is context,
    not a category list.)
+9. **Segmented task types that reuse context and feed each other back.** Distinct
+   task kinds (an auth/keep-alive task, a recon task, a pentest task) instead of one
+   monolith, each **reusing** the program's shared context (#3: the `AuthArtifact`,
+   established identities, recon facts) rather than re-deriving it, and **giving each
+   other feedback** — a pentest task that hits a 401 nudges the auth task to refresh;
+   an auth task that establishes a new surface seeds a recon task. Builds on #3 (the
+   shared context is the medium) and pairs with the `pentest→auth` / `auth-fact→
+   pentest-candidate` edges (S2). (Operator-requested.)
 
 ## Autonomous relogin & the `wait` primitive
 
