@@ -152,7 +152,10 @@ func authHostKey(host string) string {
 	h := strings.ToLower(strings.TrimSpace(host))
 	h = strings.TrimPrefix(h, "https://")
 	h = strings.TrimPrefix(h, "http://")
-	return strings.TrimSuffix(strings.SplitN(h, "/", 2)[0], "/")
+	h = strings.TrimSuffix(strings.SplitN(h, "/", 2)[0], "/")
+	// Collapse sibling zones/subdomains of one app onto a single key so a reused
+	// auth recipe crosses them (see canonical.go). A no-op without a loaded map.
+	return canonicalHost(h)
 }
 
 // hasCompleteAuthArtifact reports whether a verified, complete AuthArtifact

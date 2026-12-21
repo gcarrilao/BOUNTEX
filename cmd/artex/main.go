@@ -161,6 +161,14 @@ func run() int {
 	if abs, e := filepath.Abs(skillDir); e == nil {
 		skillDir = abs
 	}
+	// Canonical-app map: collapse sibling zones/subdomains of one app so a reused
+	// auth recipe crosses them. A missing file disables it without error.
+	if n, e := agent.LoadCanonicalApps(config.CanonicalAppsPath()); e != nil {
+		slog.Warn("[config] canonical apps map unreadable", "err", e)
+	} else if n > 0 {
+		slog.Info("[config] canonical apps loaded", "domains", n)
+	}
+
 	// JWT signing key directory (also holds secret.key, see server.NewManager).
 	keyDir := config.KeyDir()
 	// Proxies whose X-Forwarded-For the login rate limit reads; empty trusts none.

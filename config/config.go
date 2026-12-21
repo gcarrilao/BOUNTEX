@@ -113,6 +113,30 @@ func Path() string {
 	return candidates[0]
 }
 
+// CanonicalAppsPath returns the canonical-app map file path, resolved like Path:
+//  1. env ARTEX_CANONICAL_APPS (explicit override)
+//  2. ./canonical_apps.json in the current working directory
+//  3. canonical_apps.json next to the executable
+//
+// The first existing file wins; if none exist the CWD path is returned (the
+// loader treats a missing file as "canonicalization disabled").
+func CanonicalAppsPath() string {
+	if v := strings.TrimSpace(os.Getenv("ARTEX_CANONICAL_APPS")); v != "" {
+		return v
+	}
+	var candidates []string
+	if cwd, err := os.Getwd(); err == nil {
+		candidates = append(candidates, filepath.Join(cwd, "canonical_apps.json"))
+	}
+	candidates = append(candidates, filepath.Join(BaseDir(), "canonical_apps.json"))
+	for _, c := range candidates {
+		if _, err := os.Stat(c); err == nil {
+			return c
+		}
+	}
+	return candidates[0]
+}
+
 // Load reads and parses the config file. A missing file yields a zero Config (so
 // callers fall back to defaults). A file that exists but cannot be read or parsed
 // is an error: ignoring it would run with defaults the operator did not choose.

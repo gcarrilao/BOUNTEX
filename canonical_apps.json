@@ -1,0 +1,933 @@
+{
+  "_generated_utc": "2026-12-21T22:26:24.144236Z",
+  "_rules": "canonical = alpha-smallest registrable domain of a cluster. Auto clusters: eTLD+1 (subdomains) + same brand label differing only by a country ccTLD or .com/.eu hub, within one program. Ambiguous gTLD siblings and cross-label brands are NOT auto-merged (see _review_candidates); two explicit manual merges applied. Runtime reads only `domains`.",
+  "_review_candidates": {
+    "gTLD sibling of rev.com": [
+      "rev.ai",
+      "rev.com"
+    ],
+    "gTLD sibling of onlyfy.at": [
+      "onlyfy.at",
+      "onlyfy.dev"
+    ],
+    "gTLD sibling of squarespace.com": [
+      "squarespace.com",
+      "squarespace.net"
+    ],
+    "gTLD sibling of biosites.com": [
+      "biosites.com",
+      "biosites.dev"
+    ],
+    "gTLD sibling of unfold.com": [
+      "unfold.app",
+      "unfold.com"
+    ],
+    "gTLD sibling of postman.co": [
+      "postman.co",
+      "postman.tech"
+    ],
+    "gTLD sibling of nintendo.at": [
+      "nintendo.at",
+      "nintendo.net"
+    ],
+    "gTLD sibling of nativo.com": [
+      "nativo.com",
+      "nativo.net"
+    ],
+    "newwork (XING family)": [
+      "xing.com",
+      "anschreiben.com",
+      "lebenslauf.com"
+    ],
+    "life360 <-> Tile": [
+      "life360.com",
+      "thetileapp.com"
+    ],
+    "wix Rise": [
+      "rise.ai",
+      "rise-ai.com"
+    ],
+    "octopus energy brand": [
+      "octopus.energy",
+      "octopusenergy.com"
+    ],
+    "FT <-> Investors Chronicle (weak: solo CF __cf_bm)": [
+      "ft.com",
+      "investorschronicle.co.uk"
+    ]
+  },
+  "domains": {
+    "acuityscheduling.com": "acuityscheduling.com",
+    "adswizz.com": "adswizz.com",
+    "anschreiben.com": "anschreiben.com",
+    "as.me": "as.me",
+    "base44.com": "base44.com",
+    "bio.site": "bio.site",
+    "biosites.com": "biosites.com",
+    "biosites.dev": "biosites.dev",
+    "byteintlapi.com": "byteintlapi.com",
+    "byteoversea.com": "byteoversea.com",
+    "byteplus.com": "byteplus.com",
+    "capcut.com": "capcut.com",
+    "capcutapi.com": "capcutapi.com",
+    "carnival.com": "carnival.com",
+    "carnival.com.au": "carnival.com",
+    "cheapervacations.com": "cheapervacations.com",
+    "cloudcovermusic.com": "cloudcovermusic.com",
+    "collegeboard.org": "collegeboard.org",
+    "costacrociere.it": "costacrociere.it",
+    "csod.com": "csod.com",
+    "deviantart.com": "deviantart.com",
+    "editorx.com": "editorx.com",
+    "endpoints.news": "endpoints.news",
+    "faceueditor.com": "faceueditor.com",
+    "ft.com": "ft.com",
+    "ftchinese.com": "ftchinese.com",
+    "ftweb.tech": "ftweb.tech",
+    "getpostman.com": "getpostman.com",
+    "github.com": "github.com",
+    "hollandamerica.com": "hollandamerica.com",
+    "hrblock.ca": "hrblock.ca",
+    "hrblock.com": "hrblock.ca",
+    "hrblockonline.ca": "hrblockonline.ca",
+    "investorschronicle.co.uk": "investorschronicle.co.uk",
+    "isnssdk.com": "isnssdk.com",
+    "jiobit.com": "jiobit.com",
+    "kucoin.com": "kucoin.com",
+    "lebenlauf.com": "lebenlauf.com",
+    "lebenslauf.com": "lebenslauf.com",
+    "life360.com": "life360.com",
+    "lovense.com": "lovense.com",
+    "metacdn.com": "metacdn.com",
+    "nativo.com": "nativo.com",
+    "nativo.net": "nativo.net",
+    "nativoadvertising.com": "nativoadvertising.com",
+    "nativoedge.com": "nativoedge.com",
+    "nativopartnerships.com": "nativopartnerships.com",
+    "nativoplatform.com": "nativoplatform.com",
+    "new-work.se": "new-work.se",
+    "nintendo-europe-media.com": "nintendo-europe-media.com",
+    "nintendo-europe-sales.com": "nintendo-europe-sales.com",
+    "nintendo-europe.com": "nintendo-europe.com",
+    "nintendo.at": "nintendo.at",
+    "nintendo.be": "nintendo.at",
+    "nintendo.ch": "nintendo.at",
+    "nintendo.co.kr": "nintendo.at",
+    "nintendo.co.uk": "nintendo.at",
+    "nintendo.com": "nintendo.at",
+    "nintendo.com.au": "nintendo.at",
+    "nintendo.com.hk": "nintendo.at",
+    "nintendo.de": "nintendo.at",
+    "nintendo.es": "nintendo.at",
+    "nintendo.eu": "nintendo.at",
+    "nintendo.fr": "nintendo.at",
+    "nintendo.it": "nintendo.at",
+    "nintendo.lu": "nintendo.at",
+    "nintendo.net": "nintendo.net",
+    "nintendo.nl": "nintendo.at",
+    "nintendo.pt": "nintendo.at",
+    "ntv.io": "ntv.io",
+    "octopus.energy": "octopus.energy",
+    "octopusenergy.com": "octopusenergy.com",
+    "octopusenergy.de": "octopusenergy.com",
+    "octopusenergy.es": "octopusenergy.com",
+    "octopusenergy.fr": "octopusenergy.com",
+    "octopusenergy.it": "octopusenergy.com",
+    "octopusenergy.jp": "octopusenergy.com",
+    "octopusenergy.nz": "octopusenergy.com",
+    "octopusev.com": "octopusev.com",
+    "octopusrenewablesinfrastructure.com": "octopusrenewablesinfrastructure.com",
+    "oes-prod.energy": "oes-prod.energy",
+    "onlyfy.at": "onlyfy.at",
+    "onlyfy.com": "onlyfy.at",
+    "onlyfy.de": "onlyfy.at",
+    "onlyfy.dev": "onlyfy.dev",
+    "pandora.com": "pandora.com",
+    "pippit.ai": "pippit.ai",
+    "platformnativo.com": "platformnativo.com",
+    "pocruises.com": "pocruises.com",
+    "postman.co": "postman.co",
+    "postman.com": "postman.co",
+    "postman.tech": "postman.tech",
+    "postrelease.com": "postrelease.com",
+    "pstmn.io": "pstmn.io",
+    "resso.com": "resso.com",
+    "rev.ai": "rev.ai",
+    "rev.com": "rev.com",
+    "rise-ai.com": "rise-ai.com",
+    "rise.ai": "rise.ai",
+    "savagebeast.com": "savagebeast.com",
+    "seabourn.com": "seabourn.com",
+    "sephora.com": "sephora.com",
+    "sephora.fr": "sephora.com",
+    "sgsnssdk.com": "sgsnssdk.com",
+    "simplecast.com": "simplecast.com",
+    "siriusxm.ca": "siriusxm.ca",
+    "siriusxm.com": "siriusxm.ca",
+    "smartdepo.law": "smartdepo.law",
+    "sponsoredcontent.com": "sponsoredcontent.com",
+    "sqspcdn.com": "sqspcdn.com",
+    "squarespace-cdn.com": "squarespace-cdn.com",
+    "squarespace.com": "squarespace.com",
+    "squarespace.net": "squarespace.net",
+    "staticimg.com": "staticimg.com",
+    "streamshark.io": "metacdn.com",
+    "sumup.com": "sumup.com",
+    "temi.com": "temi.com",
+    "thetileapp.com": "thetileapp.com",
+    "tile-api.com": "tile-api.com",
+    "tokopedia.com": "tokopedia.com",
+    "tokopedia.id": "tokopedia.com",
+    "trae.ai": "trae.ai",
+    "unfold-dev.com": "unfold-dev.com",
+    "unfold.app": "unfold.app",
+    "unfold.com": "unfold.com",
+    "unfoldstori.es": "unfoldstori.es",
+    "voyagesarabais.com": "cheapervacations.com",
+    "wave-stage.com": "wave-stage.com",
+    "wix.com": "wix.com",
+    "wixapps.net": "wixapps.net",
+    "xing.com": "xing.com",
+    "zapier.com": "zapier.com"
+  },
+  "apps": {
+    "acuityscheduling.com": {
+      "program": "squarespace",
+      "domains": [
+        "acuityscheduling.com"
+      ],
+      "source": "singleton"
+    },
+    "adswizz.com": {
+      "program": "siriusxm",
+      "domains": [
+        "adswizz.com"
+      ],
+      "source": "singleton"
+    },
+    "anschreiben.com": {
+      "program": "newwork",
+      "domains": [
+        "anschreiben.com"
+      ],
+      "source": "singleton"
+    },
+    "as.me": {
+      "program": "squarespace",
+      "domains": [
+        "as.me"
+      ],
+      "source": "singleton"
+    },
+    "base44.com": {
+      "program": "wix",
+      "domains": [
+        "base44.com"
+      ],
+      "source": "singleton"
+    },
+    "bio.site": {
+      "program": "squarespace",
+      "domains": [
+        "bio.site"
+      ],
+      "source": "singleton"
+    },
+    "biosites.com": {
+      "program": "squarespace",
+      "domains": [
+        "biosites.com"
+      ],
+      "source": "singleton"
+    },
+    "biosites.dev": {
+      "program": "squarespace",
+      "domains": [
+        "biosites.dev"
+      ],
+      "source": "singleton"
+    },
+    "byteintlapi.com": {
+      "program": "bytedance",
+      "domains": [
+        "byteintlapi.com"
+      ],
+      "source": "singleton"
+    },
+    "byteoversea.com": {
+      "program": "bytedance",
+      "domains": [
+        "byteoversea.com"
+      ],
+      "source": "singleton"
+    },
+    "byteplus.com": {
+      "program": "bytedance",
+      "domains": [
+        "byteplus.com"
+      ],
+      "source": "singleton"
+    },
+    "capcut.com": {
+      "program": "bytedance",
+      "domains": [
+        "capcut.com"
+      ],
+      "source": "singleton"
+    },
+    "capcutapi.com": {
+      "program": "bytedance",
+      "domains": [
+        "capcutapi.com"
+      ],
+      "source": "singleton"
+    },
+    "carnival.com": {
+      "program": "carnival",
+      "domains": [
+        "carnival.com",
+        "carnival.com.au"
+      ],
+      "source": "rule"
+    },
+    "cheapervacations.com": {
+      "program": "voyages_a_rabais",
+      "domains": [
+        "cheapervacations.com",
+        "voyagesarabais.com"
+      ],
+      "source": "manual"
+    },
+    "cloudcovermusic.com": {
+      "program": "siriusxm",
+      "domains": [
+        "cloudcovermusic.com"
+      ],
+      "source": "singleton"
+    },
+    "collegeboard.org": {
+      "program": "college-board",
+      "domains": [
+        "collegeboard.org"
+      ],
+      "source": "singleton"
+    },
+    "costacrociere.it": {
+      "program": "carnival",
+      "domains": [
+        "costacrociere.it"
+      ],
+      "source": "singleton"
+    },
+    "csod.com": {
+      "program": "hrblock-bbp",
+      "domains": [
+        "csod.com"
+      ],
+      "source": "singleton"
+    },
+    "deviantart.com": {
+      "program": "wix",
+      "domains": [
+        "deviantart.com"
+      ],
+      "source": "singleton"
+    },
+    "editorx.com": {
+      "program": "wix",
+      "domains": [
+        "editorx.com"
+      ],
+      "source": "singleton"
+    },
+    "endpoints.news": {
+      "program": "financialtimes",
+      "domains": [
+        "endpoints.news"
+      ],
+      "source": "singleton"
+    },
+    "faceueditor.com": {
+      "program": "bytedance",
+      "domains": [
+        "faceueditor.com"
+      ],
+      "source": "singleton"
+    },
+    "ft.com": {
+      "program": "financialtimes",
+      "domains": [
+        "ft.com"
+      ],
+      "source": "singleton"
+    },
+    "ftchinese.com": {
+      "program": "financialtimes",
+      "domains": [
+        "ftchinese.com"
+      ],
+      "source": "singleton"
+    },
+    "ftweb.tech": {
+      "program": "financialtimes",
+      "domains": [
+        "ftweb.tech"
+      ],
+      "source": "singleton"
+    },
+    "getpostman.com": {
+      "program": "postman",
+      "domains": [
+        "getpostman.com"
+      ],
+      "source": "singleton"
+    },
+    "github.com": {
+      "program": "financialtimes",
+      "domains": [
+        "github.com"
+      ],
+      "source": "singleton"
+    },
+    "hollandamerica.com": {
+      "program": "carnival",
+      "domains": [
+        "hollandamerica.com"
+      ],
+      "source": "singleton"
+    },
+    "hrblock.ca": {
+      "program": "hrblock-bbp",
+      "domains": [
+        "hrblock.ca",
+        "hrblock.com"
+      ],
+      "source": "rule"
+    },
+    "hrblockonline.ca": {
+      "program": "hrblock-bbp",
+      "domains": [
+        "hrblockonline.ca"
+      ],
+      "source": "singleton"
+    },
+    "investorschronicle.co.uk": {
+      "program": "financialtimes",
+      "domains": [
+        "investorschronicle.co.uk"
+      ],
+      "source": "singleton"
+    },
+    "isnssdk.com": {
+      "program": "bytedance",
+      "domains": [
+        "isnssdk.com"
+      ],
+      "source": "singleton"
+    },
+    "jiobit.com": {
+      "program": "life360",
+      "domains": [
+        "jiobit.com"
+      ],
+      "source": "singleton"
+    },
+    "kucoin.com": {
+      "program": "kucoin_bbp",
+      "domains": [
+        "kucoin.com"
+      ],
+      "source": "singleton"
+    },
+    "lebenlauf.com": {
+      "program": "newwork",
+      "domains": [
+        "lebenlauf.com"
+      ],
+      "source": "singleton"
+    },
+    "lebenslauf.com": {
+      "program": "newwork",
+      "domains": [
+        "lebenslauf.com"
+      ],
+      "source": "singleton"
+    },
+    "life360.com": {
+      "program": "life360",
+      "domains": [
+        "life360.com"
+      ],
+      "source": "singleton"
+    },
+    "lovense.com": {
+      "program": "hytto_ltd",
+      "domains": [
+        "lovense.com"
+      ],
+      "source": "singleton"
+    },
+    "metacdn.com": {
+      "program": "streamshark_io",
+      "domains": [
+        "metacdn.com",
+        "streamshark.io"
+      ],
+      "source": "manual"
+    },
+    "nativo.com": {
+      "program": "life360",
+      "domains": [
+        "nativo.com"
+      ],
+      "source": "singleton"
+    },
+    "nativo.net": {
+      "program": "life360",
+      "domains": [
+        "nativo.net"
+      ],
+      "source": "singleton"
+    },
+    "nativoadvertising.com": {
+      "program": "life360",
+      "domains": [
+        "nativoadvertising.com"
+      ],
+      "source": "singleton"
+    },
+    "nativoedge.com": {
+      "program": "life360",
+      "domains": [
+        "nativoedge.com"
+      ],
+      "source": "singleton"
+    },
+    "nativopartnerships.com": {
+      "program": "life360",
+      "domains": [
+        "nativopartnerships.com"
+      ],
+      "source": "singleton"
+    },
+    "nativoplatform.com": {
+      "program": "life360",
+      "domains": [
+        "nativoplatform.com"
+      ],
+      "source": "singleton"
+    },
+    "new-work.se": {
+      "program": "newwork",
+      "domains": [
+        "new-work.se"
+      ],
+      "source": "singleton"
+    },
+    "nintendo-europe-media.com": {
+      "program": "nintendo-server",
+      "domains": [
+        "nintendo-europe-media.com"
+      ],
+      "source": "singleton"
+    },
+    "nintendo-europe-sales.com": {
+      "program": "nintendo-server",
+      "domains": [
+        "nintendo-europe-sales.com"
+      ],
+      "source": "singleton"
+    },
+    "nintendo-europe.com": {
+      "program": "nintendo-server",
+      "domains": [
+        "nintendo-europe.com"
+      ],
+      "source": "singleton"
+    },
+    "nintendo.at": {
+      "program": "nintendo-server",
+      "domains": [
+        "nintendo.at",
+        "nintendo.be",
+        "nintendo.ch",
+        "nintendo.co.kr",
+        "nintendo.co.uk",
+        "nintendo.com",
+        "nintendo.com.au",
+        "nintendo.com.hk",
+        "nintendo.de",
+        "nintendo.es",
+        "nintendo.eu",
+        "nintendo.fr",
+        "nintendo.it",
+        "nintendo.lu",
+        "nintendo.nl",
+        "nintendo.pt"
+      ],
+      "source": "rule"
+    },
+    "nintendo.net": {
+      "program": "nintendo-server",
+      "domains": [
+        "nintendo.net"
+      ],
+      "source": "singleton"
+    },
+    "ntv.io": {
+      "program": "life360",
+      "domains": [
+        "ntv.io"
+      ],
+      "source": "singleton"
+    },
+    "octopus.energy": {
+      "program": "octopus-energy-bbp",
+      "domains": [
+        "octopus.energy"
+      ],
+      "source": "singleton"
+    },
+    "octopusenergy.com": {
+      "program": "octopus-energy-bbp",
+      "domains": [
+        "octopusenergy.com",
+        "octopusenergy.de",
+        "octopusenergy.es",
+        "octopusenergy.fr",
+        "octopusenergy.it",
+        "octopusenergy.jp",
+        "octopusenergy.nz"
+      ],
+      "source": "rule"
+    },
+    "octopusev.com": {
+      "program": "octopus-energy-bbp",
+      "domains": [
+        "octopusev.com"
+      ],
+      "source": "singleton"
+    },
+    "octopusrenewablesinfrastructure.com": {
+      "program": "octopus-energy-bbp",
+      "domains": [
+        "octopusrenewablesinfrastructure.com"
+      ],
+      "source": "singleton"
+    },
+    "oes-prod.energy": {
+      "program": "octopus-energy-bbp",
+      "domains": [
+        "oes-prod.energy"
+      ],
+      "source": "singleton"
+    },
+    "onlyfy.at": {
+      "program": "newwork",
+      "domains": [
+        "onlyfy.at",
+        "onlyfy.com",
+        "onlyfy.de"
+      ],
+      "source": "rule"
+    },
+    "onlyfy.dev": {
+      "program": "newwork",
+      "domains": [
+        "onlyfy.dev"
+      ],
+      "source": "singleton"
+    },
+    "pandora.com": {
+      "program": "siriusxm",
+      "domains": [
+        "pandora.com"
+      ],
+      "source": "singleton"
+    },
+    "pippit.ai": {
+      "program": "bytedance",
+      "domains": [
+        "pippit.ai"
+      ],
+      "source": "singleton"
+    },
+    "platformnativo.com": {
+      "program": "life360",
+      "domains": [
+        "platformnativo.com"
+      ],
+      "source": "singleton"
+    },
+    "pocruises.com": {
+      "program": "carnival",
+      "domains": [
+        "pocruises.com"
+      ],
+      "source": "singleton"
+    },
+    "postman.co": {
+      "program": "postman",
+      "domains": [
+        "postman.co",
+        "postman.com"
+      ],
+      "source": "rule"
+    },
+    "postman.tech": {
+      "program": "postman",
+      "domains": [
+        "postman.tech"
+      ],
+      "source": "singleton"
+    },
+    "postrelease.com": {
+      "program": "life360",
+      "domains": [
+        "postrelease.com"
+      ],
+      "source": "singleton"
+    },
+    "pstmn.io": {
+      "program": "postman",
+      "domains": [
+        "pstmn.io"
+      ],
+      "source": "singleton"
+    },
+    "resso.com": {
+      "program": "bytedance",
+      "domains": [
+        "resso.com"
+      ],
+      "source": "singleton"
+    },
+    "rev.ai": {
+      "program": "revdotcom",
+      "domains": [
+        "rev.ai"
+      ],
+      "source": "singleton"
+    },
+    "rev.com": {
+      "program": "revdotcom",
+      "domains": [
+        "rev.com"
+      ],
+      "source": "singleton"
+    },
+    "rise-ai.com": {
+      "program": "wix",
+      "domains": [
+        "rise-ai.com"
+      ],
+      "source": "singleton"
+    },
+    "rise.ai": {
+      "program": "wix",
+      "domains": [
+        "rise.ai"
+      ],
+      "source": "singleton"
+    },
+    "savagebeast.com": {
+      "program": "siriusxm",
+      "domains": [
+        "savagebeast.com"
+      ],
+      "source": "singleton"
+    },
+    "seabourn.com": {
+      "program": "carnival",
+      "domains": [
+        "seabourn.com"
+      ],
+      "source": "singleton"
+    },
+    "sephora.com": {
+      "program": "sephora-bbp",
+      "domains": [
+        "sephora.com",
+        "sephora.fr"
+      ],
+      "source": "rule"
+    },
+    "sgsnssdk.com": {
+      "program": "bytedance",
+      "domains": [
+        "sgsnssdk.com"
+      ],
+      "source": "singleton"
+    },
+    "simplecast.com": {
+      "program": "siriusxm",
+      "domains": [
+        "simplecast.com"
+      ],
+      "source": "singleton"
+    },
+    "siriusxm.ca": {
+      "program": "siriusxm",
+      "domains": [
+        "siriusxm.ca",
+        "siriusxm.com"
+      ],
+      "source": "rule"
+    },
+    "smartdepo.law": {
+      "program": "revdotcom",
+      "domains": [
+        "smartdepo.law"
+      ],
+      "source": "singleton"
+    },
+    "sponsoredcontent.com": {
+      "program": "life360",
+      "domains": [
+        "sponsoredcontent.com"
+      ],
+      "source": "singleton"
+    },
+    "sqspcdn.com": {
+      "program": "squarespace",
+      "domains": [
+        "sqspcdn.com"
+      ],
+      "source": "singleton"
+    },
+    "squarespace-cdn.com": {
+      "program": "squarespace",
+      "domains": [
+        "squarespace-cdn.com"
+      ],
+      "source": "singleton"
+    },
+    "squarespace.com": {
+      "program": "squarespace",
+      "domains": [
+        "squarespace.com"
+      ],
+      "source": "singleton"
+    },
+    "squarespace.net": {
+      "program": "squarespace",
+      "domains": [
+        "squarespace.net"
+      ],
+      "source": "singleton"
+    },
+    "staticimg.com": {
+      "program": "kucoin_bbp",
+      "domains": [
+        "staticimg.com"
+      ],
+      "source": "singleton"
+    },
+    "sumup.com": {
+      "program": "sumup",
+      "domains": [
+        "sumup.com"
+      ],
+      "source": "singleton"
+    },
+    "temi.com": {
+      "program": "revdotcom",
+      "domains": [
+        "temi.com"
+      ],
+      "source": "singleton"
+    },
+    "thetileapp.com": {
+      "program": "life360",
+      "domains": [
+        "thetileapp.com"
+      ],
+      "source": "singleton"
+    },
+    "tile-api.com": {
+      "program": "life360",
+      "domains": [
+        "tile-api.com"
+      ],
+      "source": "singleton"
+    },
+    "tokopedia.com": {
+      "program": "bytedance",
+      "domains": [
+        "tokopedia.com",
+        "tokopedia.id"
+      ],
+      "source": "rule"
+    },
+    "trae.ai": {
+      "program": "bytedance",
+      "domains": [
+        "trae.ai"
+      ],
+      "source": "singleton"
+    },
+    "unfold-dev.com": {
+      "program": "squarespace",
+      "domains": [
+        "unfold-dev.com"
+      ],
+      "source": "singleton"
+    },
+    "unfold.app": {
+      "program": "squarespace",
+      "domains": [
+        "unfold.app"
+      ],
+      "source": "singleton"
+    },
+    "unfold.com": {
+      "program": "squarespace",
+      "domains": [
+        "unfold.com"
+      ],
+      "source": "singleton"
+    },
+    "unfoldstori.es": {
+      "program": "squarespace",
+      "domains": [
+        "unfoldstori.es"
+      ],
+      "source": "singleton"
+    },
+    "wave-stage.com": {
+      "program": "hrblock-bbp",
+      "domains": [
+        "wave-stage.com"
+      ],
+      "source": "singleton"
+    },
+    "wix.com": {
+      "program": "wix",
+      "domains": [
+        "wix.com"
+      ],
+      "source": "singleton"
+    },
+    "wixapps.net": {
+      "program": "wix",
+      "domains": [
+        "wixapps.net"
+      ],
+      "source": "singleton"
+    },
+    "xing.com": {
+      "program": "newwork",
+      "domains": [
+        "xing.com"
+      ],
+      "source": "singleton"
+    },
+    "zapier.com": {
+      "program": "zapier",
+      "domains": [
+        "zapier.com"
+      ],
+      "source": "singleton"
+    }
+  }
+}
