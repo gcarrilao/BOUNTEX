@@ -24,7 +24,10 @@ import java.security.SecureRandom
 object BountexApi {
     const val BASE = "https://vmi1472707.contaboserver.net:8444"
     const val HOST = "vmi1472707.contaboserver.net"
-    const val REDIRECT = "bountex://oauth"
+    // Native-app loopback redirect (RFC 8252): the server rejects custom schemes
+    // and only allows https or a loopback http URL. We never actually serve it —
+    // the WebView intercepts the redirect to 127.0.0.1 and reads the code.
+    const val REDIRECT = "http://127.0.0.1/callback"
     private val JSON = "application/json".toMediaType()
 
     data class Conn(val clientId: String, val access: String, val refresh: String, var exp: Long)

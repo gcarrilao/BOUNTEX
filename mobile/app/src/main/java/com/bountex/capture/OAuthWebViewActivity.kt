@@ -32,7 +32,7 @@ class OAuthWebViewActivity : Activity() {
         wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val u = request.url
-                if (u.scheme == "bountex") {
+                if (u.host == "127.0.0.1") {
                     val data = Intent().apply {
                         putExtra("code", u.getQueryParameter("code"))
                         putExtra("state", u.getQueryParameter("state"))
