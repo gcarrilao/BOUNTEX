@@ -2,18 +2,67 @@
 
 import * as React from "react";
 
-import { PlusIcon, TrashIcon } from "lucide-react";
+import { ChevronDownIcon, MailIcon, PlusIcon, SettingsIcon, TrashIcon } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { setVisibleInterval } from "@/lib/polling";
 import type { TaskCredential } from "@/lib/types";
+
+// Email bases are operator-set and live only in the browser (never in the repo,
+// since BOUNTEX is public): the alias base (wearehackerone) and the fallback.
+const BASE_KEY = "bountex.email.base";
+const FALLBACK_KEY = "bountex.email.fallback";
+
+function readStored(key: string): string {
+  if (typeof window === "undefined") return "";
+  return window.localStorage.getItem(key) ?? "";
+}
+
+type EmailVariant = { label: string; value: string; role: string; desc: string };
+
+// emailVariants builds the role picks from the configured alias base plus the
+// fallback. The +alias encodes the role, so one base covers attacker and victim.
+function emailVariants(base: string, fallback: string): EmailVariant[] {
+  const out: EmailVariant[] = [];
+  const push = (label: string, value: string, role: string, desc: string) => {
+    if (value.includes("@") && !out.some((o) => o.value === value)) out.push({ label, value, role, desc });
+  };
+  if (base.includes("@")) {
+    const [local, domain] = base.split("@");
+    const root = local.split("+")[0];
+    push(t("alias (no role)"), `${root}@${domain}`, "", t("first account / sites that reject +alias"));
+    push(t("+attacker"), `${root}+attacker@${domain}`, "attacker", t("the account that attacks / escalates"));
+    push(t("+victim"), `${root}+victim@${domain}`, "victim", t("the target account whose data you try to reach"));
+  }
+  if (fallback.includes("@")) {
+    push(t("fallback (real)"), fallback, "attacker", t("when the site rejects the alias domain or only allows SSO"));
+  }
+  return out;
+}
 
 // Credentials tab (#3): the task's test accounts — user-declared (program alias
 // accounts) and agent-recorded (accounts the workers registered themselves).
@@ -26,6 +75,31 @@ export function CredentialsTab({ taskId }: { taskId: string }) {
   const [password, setPassword] = React.useState("");
   const [note, setNote] = React.useState("");
   const [adding, setAdding] = React.useState(false);
+  // Email-base config (browser-local): the alias base + the fallback email.
+  const [base, setBase] = React.useState("");
+  const [fallback, setFallback] = React.useState("");
+  const [configOpen, setConfigOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    setBase(readStored(BASE_KEY));
+    setFallback(readStored(FALLBACK_KEY));
+  }, []);
+
+  function saveEmailConfig() {
+    window.localStorage.setItem(BASE_KEY, base.trim());
+    window.localStorage.setItem(FALLBACK_KEY, fallback.trim());
+    setBase(base.trim());
+    setFallback(fallback.trim());
+    setConfigOpen(false);
+  }
+
+  // Picking a role fills the email; for a role alias it also seeds the note.
+  function pickVariant(v: EmailVariant) {
+    setUsername(v.value);
+    if (v.role && !note.trim()) setNote(v.role);
+  }
+
+  const variants = emailVariants(base, fallback);
 
   const load = React.useCallback(() => {
     api
@@ -134,7 +208,41 @@ export function CredentialsTab({ taskId }: { taskId: string }) {
             value={domain}
             onChange={(e) => setDomain(e.target.value)}
           />
-          <Input placeholder={t("email or username")} value={username} onChange={(e) => setUsername(e.target.value)} />
+          <div className="flex gap-1">
+            <Input
+              placeholder={t("email or username")}
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+            />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="icon" aria-label={t("Pick email by role")} title={t("Pick email by role")}>
+                  <MailIcon />
+                  <ChevronDownIcon className="size-3" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-72">
+                <DropdownMenuLabel>{t("Email by role")}</DropdownMenuLabel>
+                {variants.length === 0 ? (
+                  <div className="text-muted-foreground px-2 py-1.5 text-xs">
+                    {t("Configure your email bases first.")}
+                  </div>
+                ) : (
+                  variants.map((v) => (
+                    <DropdownMenuItem key={v.value} onClick={() => pickVariant(v)} className="flex-col items-start gap-0">
+                      <span className="font-medium">{v.label}</span>
+                      <span className="text-muted-foreground font-mono text-xs">{v.value}</span>
+                      <span className="text-muted-foreground text-xs">{v.desc}</span>
+                    </DropdownMenuItem>
+                  ))
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => setConfigOpen(true)}>
+                  <SettingsIcon /> {t("Configure emails…")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
           <Input
             placeholder={t("password (empty = agent generates)")}
             type="text"
@@ -152,6 +260,45 @@ export function CredentialsTab({ taskId }: { taskId: string }) {
           />
         </div>
       </CardContent>
+
+      <Dialog open={configOpen} onOpenChange={setConfigOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("Email bases")}</DialogTitle>
+            <DialogDescription>
+              {t(
+                "Stored in this browser only, never in the repo. The role picker builds +attacker / +victim from the alias base; the fallback is used when a site rejects the alias domain or only allows SSO.",
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="email-base">{t("Alias base")}</Label>
+              <Input
+                id="email-base"
+                placeholder="you+role@wearehackerone.com"
+                value={base}
+                onChange={(e) => setBase(e.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="email-fallback">{t("Fallback email")}</Label>
+              <Input
+                id="email-fallback"
+                placeholder="you@example.com"
+                value={fallback}
+                onChange={(e) => setFallback(e.target.value)}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfigOpen(false)}>
+              {t("Cancel")}
+            </Button>
+            <Button onClick={saveEmailConfig}>{t("Save")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }
