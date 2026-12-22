@@ -146,6 +146,13 @@ func (s *Server) reconProvisionLoop(ctx context.Context) {
 			} else if res.Created > 0 {
 				log.Printf("recon provision: created %d program(s), %d scope rules", res.Created, res.ScopeAdded)
 			}
+			// Keep the program-list labels fresh (login / account / cloudflare) so a
+			// newly provisioned program is immediately filterable.
+			if lr, lerr := s.deriveCompanyLabels(ctx); lerr != nil {
+				log.Printf("recon provision: label derive: %v", lerr)
+			} else {
+				log.Printf("recon provision: labelled %d program(s) %v", lr.Companies, lr.Counts)
+			}
 			timer.Reset(30 * time.Minute)
 		}
 	}

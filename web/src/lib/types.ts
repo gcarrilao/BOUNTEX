@@ -416,6 +416,10 @@ export interface Company {
   logo?: string; // remote logo URL; when empty the frontend uses the first letter of the name
   asset_count: number;
   scope?: ScopeRow[];
+  // Auto-derived + manual labels for the program-list filter (server/company_labels.go):
+  // "login" (has a login/register surface), "account" (an account already exists),
+  // "cloudflare" (a scope host is Cloudflare-gated), plus any manual ones.
+  labels?: string[];
 }
 
 // ---- Programs (a company as what tasks are launched from; server/programs.go) ----

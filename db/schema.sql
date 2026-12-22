@@ -38,6 +38,19 @@ DROP TRIGGER IF EXISTS trg_companies_upd ON companies;
 CREATE TRIGGER trg_companies_upd BEFORE UPDATE ON companies
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
+-- Labels on a company, for filtering the program list (e.g. which apps are worth
+-- minting a login for). source='auto' labels are recomputed from signals (login
+-- surface, an existing account, a Cloudflare gate); source='manual' labels are
+-- set by the operator and never touched by the recompute.
+CREATE TABLE IF NOT EXISTS company_labels (
+    company_id BIGINT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    label      TEXT NOT NULL,
+    source     TEXT NOT NULL DEFAULT 'auto' CHECK (source IN ('auto','manual')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (company_id, label)
+);
+CREATE INDEX IF NOT EXISTS idx_company_labels_label ON company_labels(label);
+
 CREATE TABLE IF NOT EXISTS assets (
     id              BIGSERIAL PRIMARY KEY,
     type            TEXT NOT NULL CHECK (type IN (

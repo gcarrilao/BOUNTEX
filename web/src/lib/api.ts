@@ -624,6 +624,8 @@ export const api = {
 
   // ---- companies (company + asset scope; the single source of ownership) ----
   companies: () => get<Company[]>("/companies").then(arr),
+  deriveCompanyLabels: () =>
+    post<{ companies: number; counts: Record<string, number> }>("/companies/labels/derive", {}),
   createCompany: (name: string, scope: CompanyScopeRule[]) =>
     post<{ id: number; created: boolean; scope_added?: number; scope_invalid?: number; scope_errors?: string[] }>(
       "/companies",

@@ -11,6 +11,7 @@ import {
   RefreshCwIcon,
   RocketIcon,
   SaveIcon,
+  TagsIcon,
   TrashIcon,
   TriangleAlertIcon,
 } from "lucide-react";
@@ -62,9 +63,59 @@ function splitEntries(text: string): string[] {
 // List
 // ---------------------------------------------------------------------------
 
+// Label → badge colour. login is the thing worth doing; account means it is
+// already done; cloudflare is a hard gate. Anything else renders as outline.
+const LABEL_VARIANT: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
+  login: "default",
+  account: "secondary",
+  cloudflare: "destructive",
+};
+
+function LabelBadges({ labels }: { labels?: string[] }) {
+  if (!labels || labels.length === 0) return null;
+  return (
+    <span className="ml-2 inline-flex flex-wrap gap-1 align-middle">
+      {labels.map((l) => (
+        <Badge key={l} variant={LABEL_VARIANT[l] ?? "outline"} className="px-1.5 py-0 font-normal text-[10px]">
+          {l}
+        </Badge>
+      ))}
+    </span>
+  );
+}
+
+const PROGRAM_FILTERS = [
+  { key: "worth", label: "Worth a login" },
+  { key: "login", label: "Has login" },
+  { key: "account", label: "Has account" },
+  { key: "cloudflare", label: "Cloudflare" },
+  { key: "all", label: "All" },
+] as const;
+type ProgramFilter = (typeof PROGRAM_FILTERS)[number]["key"];
+
+const hasLabel = (c: Company, l: string) => (c.labels ?? []).includes(l);
+
+// "Worth a login" = has a login surface, no account yet, and not hard-gated.
+function matchesFilter(c: Company, f: ProgramFilter): boolean {
+  switch (f) {
+    case "worth":
+      return hasLabel(c, "login") && !hasLabel(c, "account") && !hasLabel(c, "cloudflare");
+    case "login":
+      return hasLabel(c, "login");
+    case "account":
+      return hasLabel(c, "account");
+    case "cloudflare":
+      return hasLabel(c, "cloudflare");
+    default:
+      return true;
+  }
+}
+
 function ProgramList() {
   const [items, setItems] = React.useState<Company[] | null>(null);
   const [error, setError] = React.useState("");
+  const [filter, setFilter] = React.useState<ProgramFilter>("worth");
+  const [deriving, setDeriving] = React.useState(false);
 
   const load = React.useCallback(() => {
     api
@@ -80,6 +131,20 @@ function ProgramList() {
     load();
   }, [load]);
 
+  const derive = React.useCallback(() => {
+    setDeriving(true);
+    api
+      .deriveCompanyLabels()
+      .then((r) => {
+        toast.success(t("Labelled {n} program(s)", { n: r.companies }));
+        load();
+      })
+      .catch((e) => toast.error(errMsg(e)))
+      .finally(() => setDeriving(false));
+  }, [load]);
+
+  const shown = React.useMemo(() => (items ?? []).filter((c) => matchesFilter(c, filter)), [items, filter]);
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-4">
@@ -91,10 +156,34 @@ function ProgramList() {
             )}
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={load}>
-          <RefreshCwIcon className="size-4" /> {t("Refresh")}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={derive} disabled={deriving}>
+            <TagsIcon className="size-4" /> {t("Re-derive labels")}
+          </Button>
+          <Button variant="outline" size="sm" onClick={load}>
+            <RefreshCwIcon className="size-4" /> {t("Refresh")}
+          </Button>
+        </div>
       </div>
+
+      {items && items.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {PROGRAM_FILTERS.map((f) => {
+            const n = items.filter((c) => matchesFilter(c, f.key)).length;
+            return (
+              <Button
+                key={f.key}
+                variant={filter === f.key ? "default" : "outline"}
+                size="sm"
+                onClick={() => setFilter(f.key)}
+              >
+                {t(f.label)} <span className="ml-1 tabular-nums opacity-70">{n}</span>
+              </Button>
+            );
+          })}
+        </div>
+      ) : null}
+
       {error ? <p className="text-destructive text-sm">{error}</p> : null}
       {items === null && !error ? <Skeleton className="h-32 w-full" /> : null}
       {items?.length === 0 ? (
@@ -116,17 +205,25 @@ function ProgramList() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {items.map((c) => (
+              {shown.map((c) => (
                 <TableRow key={c.id}>
                   <TableCell>
                     <Link href={`/function/programs?id=${c.id}`} className="font-medium hover:underline">
                       {c.name}
                     </Link>
+                    <LabelBadges labels={c.labels} />
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{c.scope?.length ?? 0}</TableCell>
                   <TableCell className="text-right tabular-nums">{c.asset_count ?? 0}</TableCell>
                 </TableRow>
               ))}
+              {shown.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={3} className="text-center text-muted-foreground text-sm">
+                    {t("No programs match this filter.")}
+                  </TableCell>
+                </TableRow>
+              ) : null}
             </TableBody>
           </Table>
         </Card>

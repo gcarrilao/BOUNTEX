@@ -29,6 +29,7 @@ type CompanyWithScope struct {
 	Company
 	Scope      []ScopeRule `json:"scope"`
 	AssetCount int         `json:"asset_count"`
+	Labels     []string    `json:"labels"`
 }
 
 // ScopeRule is one company_scope row.
@@ -91,6 +92,10 @@ const companyScopeMutationLock int64 = 7337741003
 
 // Companies returns the company store.
 func (d *DB) Companies() *CompanyStore { return &CompanyStore{db: d} }
+
+// NormalizeCompanyName returns the nkey a company name maps to, so callers can
+// match external program names (e.g. the recon report) to stored companies.
+func NormalizeCompanyName(name string) string { return companyNKey(name) }
 
 // companyNKey normalises a company name: lowercase + trim + collapse whitespace.
 func companyNKey(name string) string {
@@ -290,6 +295,19 @@ ORDER BY c.name`)
 		cws.Scope, err = s.GetScope(cws.ID)
 		if err != nil {
 			return nil, err
+		}
+	}
+
+	// attach labels (one query, mapped by company id)
+	labels, err := s.AllCompanyLabels()
+	if err != nil {
+		return nil, err
+	}
+	for _, cws := range out {
+		if ls := labels[cws.ID]; ls != nil {
+			cws.Labels = ls
+		} else {
+			cws.Labels = []string{}
 		}
 	}
 	return out, nil
