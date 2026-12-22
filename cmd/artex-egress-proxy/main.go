@@ -40,6 +40,13 @@ func main() {
 	if err != nil {
 		log.Fatalf("[egress-proxy] invalid scope policy: %v", err)
 	}
+	// Cloudflare-gated hosts hop through an upstream SOCKS5 (e.g. a phone relay on
+	// a residential IP that holds a valid cf_clearance) with remote DNS.
+	if us := strings.TrimSpace(os.Getenv("ARTEX_UPSTREAM_SOCKS")); us != "" {
+		hosts := sandbox.ParseCSV(os.Getenv("ARTEX_UPSTREAM_SOCKS_HOSTS"))
+		policy.SetUpstreamSOCKS(us, hosts)
+		log.Printf("[egress-proxy] task=%s upstream socks=%s hosts=%d", taskID, us, len(hosts))
+	}
 	proxy := sandbox.NewEgressProxy(policy)
 	if mitm := strings.TrimSpace(os.Getenv("ARTEX_MITM_ADDR")); mitm != "" {
 		proxy.Chain = &sandbox.ChainConfig{

@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/net/proxy"
 )
 
 // Metadata and reserved private prefixes denied by default unless explicitly
@@ -143,6 +145,14 @@ type EgressPolicy struct {
 	Resolver func(ctx context.Context, host string) ([]netip.Addr, error)
 	Dialer   func(ctx context.Context, network, addr string) (net.Conn, error)
 	Logger   *EgressLogger
+	// UpstreamSOCKS (socks5://[user:pass@]host:port), when set, routes dials for
+	// hosts matching UpstreamSOCKSHosts through that SOCKS5 proxy with REMOTE DNS,
+	// so the TCP connection originates from the proxy's IP — e.g. a phone relay
+	// whose residential IP holds a valid Cloudflare cf_clearance, which is bound
+	// to that IP and the runner's datacenter IP cannot reuse. Scope is still
+	// enforced on the host before the hop; the pinned IP is not used for these.
+	UpstreamSOCKS      string
+	UpstreamSOCKSHosts []string
 }
 
 // NewEgressPolicy parses comma-separated domain suffixes and IP/CIDR entries.
@@ -339,6 +349,17 @@ func (p *EgressPolicy) DialPinned(ctx context.Context, host string, port int, pr
 		p.logDecision(host, port, ipStr, protocol, "deny", 0)
 		return nil, addr, err
 	}
+	// Cloudflare-gated hosts: hop through the upstream SOCKS (phone relay) with
+	// remote DNS, so the connection leaves from the IP that holds the cf_clearance.
+	if p.upstreamSOCKSMatch(host) {
+		conn, serr := p.dialViaSOCKS(ctx, host, port)
+		if serr != nil {
+			p.logDecision(host, port, addr.String(), protocol+"-socks", "error", 0)
+			return nil, addr, serr
+		}
+		p.logDecision(host, port, addr.String(), protocol+"-socks", "allow", 0)
+		return conn, addr, nil
+	}
 	target := net.JoinHostPort(addr.String(), strconv.Itoa(port))
 	dialFn := p.Dialer
 	if dialFn == nil {
@@ -351,6 +372,61 @@ func (p *EgressPolicy) DialPinned(ctx context.Context, host string, port int, pr
 		return nil, addr, err
 	}
 	return conn, addr, nil
+}
+
+// SetUpstreamSOCKS routes dials for the given host suffixes through addr
+// (socks5://[user:pass@]host:port). Suffixes are normalized (lowercased, "*."
+// and leading/trailing dots stripped). An empty addr or no hosts disables it.
+func (p *EgressPolicy) SetUpstreamSOCKS(addr string, hosts []string) {
+	p.UpstreamSOCKS = strings.TrimSpace(addr)
+	p.UpstreamSOCKSHosts = p.UpstreamSOCKSHosts[:0]
+	for _, h := range hosts {
+		h = strings.ToLower(strings.TrimSpace(h))
+		h = strings.TrimPrefix(h, "*.")
+		h = strings.Trim(h, ".")
+		if h != "" {
+			p.UpstreamSOCKSHosts = append(p.UpstreamSOCKSHosts, h)
+		}
+	}
+}
+
+// upstreamSOCKSMatch reports whether host should hop through the upstream SOCKS.
+func (p *EgressPolicy) upstreamSOCKSMatch(host string) bool {
+	if p.UpstreamSOCKS == "" || len(p.UpstreamSOCKSHosts) == 0 {
+		return false
+	}
+	h := strings.ToLower(strings.Trim(strings.TrimSpace(host), "."))
+	for _, suf := range p.UpstreamSOCKSHosts {
+		if h == suf || strings.HasSuffix(h, "."+suf) {
+			return true
+		}
+	}
+	return false
+}
+
+// dialViaSOCKS opens a TCP connection to host:port through the upstream SOCKS5
+// proxy, letting the proxy resolve the name (remote DNS) so the connection
+// originates from the proxy's IP.
+func (p *EgressPolicy) dialViaSOCKS(ctx context.Context, host string, port int) (net.Conn, error) {
+	u, err := url.Parse(p.UpstreamSOCKS)
+	if err != nil || u.Host == "" {
+		return nil, fmt.Errorf("invalid upstream socks %q: %v", p.UpstreamSOCKS, err)
+	}
+	var auth *proxy.Auth
+	if u.User != nil {
+		pw, _ := u.User.Password()
+		auth = &proxy.Auth{User: u.User.Username(), Password: pw}
+	}
+	fwd := &net.Dialer{Timeout: 20 * time.Second, KeepAlive: 30 * time.Second}
+	d, err := proxy.SOCKS5("tcp", u.Host, auth, fwd)
+	if err != nil {
+		return nil, err
+	}
+	cd, ok := d.(proxy.ContextDialer)
+	if !ok {
+		return nil, errors.New("upstream socks dialer lacks context support")
+	}
+	return cd.DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 }
 
 func (p *EgressPolicy) logDecision(host string, port int, ip, protocol, decision string, n int64) {

@@ -523,6 +523,16 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 				"ARTEX_MITM_RETURN_TOKEN="+chain.ReturnToken(b.cfg.ChainSecret, taskID),
 			)
 		}
+		// Upstream SOCKS for Cloudflare-gated hosts (e.g. a phone relay): passed
+		// through from the server's own env so one setting covers every task's
+		// egress proxy. The SOCKS host must be reachable on the egress network.
+		if us := strings.TrimSpace(os.Getenv("ARTEX_UPSTREAM_SOCKS")); us != "" {
+			env := proxySpec["Env"].([]string)
+			proxySpec["Env"] = append(env,
+				"ARTEX_UPSTREAM_SOCKS="+us,
+				"ARTEX_UPSTREAM_SOCKS_HOSTS="+strings.TrimSpace(os.Getenv("ARTEX_UPSTREAM_SOCKS_HOSTS")),
+			)
+		}
 		pid, err := b.createContainer(ctx, proxyName, proxySpec)
 		if err != nil {
 			return nil, err
