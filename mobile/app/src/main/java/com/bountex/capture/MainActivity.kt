@@ -1,12 +1,16 @@
 package com.bountex.capture
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.security.KeyChain
 import android.widget.Button
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import kotlin.concurrent.thread
 
 /**
@@ -21,6 +25,14 @@ class MainActivity : AppCompatActivity() {
     private var pendingClientId: String? = null
     private var pendingVerifier: String? = null
     private var pendingState: String? = null
+
+    private var relayOn = false
+
+    private val notifPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        // Start regardless: the relay works without the notification, Android just
+        // won't show the ongoing status if the permission was denied.
+        actuallyStartRelay()
+    }
 
     private val oauth = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val data = res.data
@@ -48,7 +60,46 @@ class MainActivity : AppCompatActivity() {
             if (!BountexApi.isConnected()) { status.text = "Conectate a BOUNTEX primero." }
             else startActivity(Intent(this, CaptureActivity::class.java))
         }
+        relayOn = getSharedPreferences("bountex", MODE_PRIVATE).getBoolean("relayOn", false)
+        findViewById<Button>(R.id.relayToggle).setOnClickListener { toggleRelay() }
+        renderRelay()
         render()
+    }
+
+    private fun toggleRelay() {
+        if (relayOn) {
+            RelayService.stop(this)
+            setRelay(false)
+            return
+        }
+        if (!BountexApi.aliasSet()) { status.text = "Elegí el certificado mTLS primero."; return }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        actuallyStartRelay()
+    }
+
+    private fun actuallyStartRelay() {
+        RelayService.start(this)
+        setRelay(true)
+    }
+
+    private fun setRelay(on: Boolean) {
+        relayOn = on
+        getSharedPreferences("bountex", MODE_PRIVATE).edit().putBoolean("relayOn", on).apply()
+        renderRelay()
+    }
+
+    private fun renderRelay() {
+        findViewById<Button>(R.id.relayToggle).text =
+            if (relayOn) "Relay Cloudflare: ON" else "Relay Cloudflare: OFF"
+        findViewById<TextView>(R.id.relayStatus).text =
+            if (relayOn) "Egress por el celu activo — mirá la notificación para el estado."
+            else "Apagado. Encendelo para analizar apps con Cloudflare desde la IP del celu."
     }
 
     private fun setStatus(s: String) = runOnUiThread { status.text = s }
