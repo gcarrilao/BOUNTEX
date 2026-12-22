@@ -87,7 +87,7 @@ class CaptureActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.fillEmailBtn).apply {
             setOnClickListener { fillEmail(selectedAccountEmail()) } // default: the account's login
-            setOnLongClickListener { editFallbackEmail(); true }     // long-press edits the fallback
+            setOnLongClickListener { editEmailConfig(); true }       // long-press edits the email bases
         }
         findViewById<Button>(R.id.fillEmailMenuBtn).setOnClickListener { showEmailMenu(it) }
         findViewById<Button>(R.id.fillPassBtn).setOnClickListener { fillPassword() }
@@ -228,7 +228,7 @@ class CaptureActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadAccounts(programId: String) {
+    private fun loadAccounts(programId: String, selectUsername: String? = null) {
         thread {
             try {
                 val j = JSONObject(BountexApi.apiGet(this, "/api/ext/context?program=$programId"))
@@ -250,6 +250,10 @@ class CaptureActivity : AppCompatActivity() {
                         this, android.R.layout.simple_spinner_dropdown_item,
                         if (labels.isEmpty()) listOf("(sin cuentas — creá una)") else labels
                     )
+                    if (selectUsername != null) {
+                        val idx = usernames.indexOfFirst { it.equals(selectUsername, ignoreCase = true) }
+                        if (idx >= 0) accountSpinner.setSelection(idx)
+                    }
                 }
             } catch (e: Exception) {
                 setStatus("Error cargando cuentas: ${e.message}")
@@ -388,59 +392,125 @@ class CaptureActivity : AppCompatActivity() {
         return if (pos in accountUsernames.indices) accountUsernames[pos] else ""
     }
 
-    // The fallback email is operator-set and lives only on the device (never in the
-    // repo), used when a site rejects the account's alias or alias domain.
+    // Email bases are operator-set and live only on the device (never in the repo,
+    // since BOUNTEX is public): the alias base (wearehackerone) builds the role
+    // aliases, the fallback is for sites that reject the alias domain or need SSO.
+    private fun aliasBase(): String =
+        getPreferences(MODE_PRIVATE).getString("alias_base", "") ?: ""
+
     private fun fallbackEmail(): String =
         getPreferences(MODE_PRIVATE).getString("fallback_email", "") ?: ""
 
-    private fun editFallbackEmail() {
-        val input = EditText(this).apply {
-            setText(fallbackEmail()); hint = "tu-email@ejemplo.com"; setSelection(text.length)
+    private fun editEmailConfig() {
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val base = EditText(this).apply {
+            setText(aliasBase()); hint = "alias base (ej. vos+rol@wearehackerone.com)"
+        }
+        val fb = EditText(this).apply {
+            setText(fallbackEmail()); hint = "respaldo (ej. vos@gmail.com)"
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(base); addView(fb)
         }
         AlertDialog.Builder(this)
-            .setTitle("Email de respaldo")
-            .setMessage("Se usa cuando el sitio no acepta el alias o el dominio del alias.")
-            .setView(input)
+            .setTitle("Emails")
+            .setMessage(
+                "Guardados solo en este teléfono. El alias base arma +attacker/+victim; " +
+                    "el respaldo se usa cuando el sitio rechaza el dominio del alias o solo acepta SSO."
+            )
+            .setView(box)
             .setPositiveButton("Guardar") { _, _ ->
                 getPreferences(MODE_PRIVATE).edit()
-                    .putString("fallback_email", input.text.toString().trim()).apply()
+                    .putString("alias_base", base.text.toString().trim())
+                    .putString("fallback_email", fb.text.toString().trim())
+                    .apply()
             }
             .setNegativeButton("Cancelar", null)
             .show()
     }
 
-    // emailVariants builds the picks: the account login, the de-aliased base, the
-    // two role aliases, and the configurable fallback. The alias encodes the role.
-    private fun emailVariants(email: String): List<Pair<String, String>> {
-        val out = LinkedHashMap<String, String>() // value -> label, keeps order, dedupes
-        fun add(label: String, value: String) { if (value.contains("@")) out.putIfAbsent(value, label) }
-        if (email.contains("@")) {
-            val local = email.substringBefore("@")
-            val domain = email.substringAfter("@")
-            val base = local.substringBefore("+")
-            add("login (cuenta)", email)
-            add("sin alias", "$base@$domain")
-            add("+attacker", "$base+attacker@$domain")
-            add("+victim", "$base+victim@$domain")
+    private data class EmailPick(val label: String, val value: String, val role: String)
+
+    // emailVariants builds the picks from the selected account's email, or — when no
+    // account exists yet — the configured alias base, plus the two role aliases and
+    // the fallback. The +alias encodes the role, so one base covers attacker/victim.
+    private fun emailVariants(): List<EmailPick> {
+        val account = selectedAccountEmail()
+        val base = account.ifBlank { aliasBase() }
+        val out = LinkedHashMap<String, EmailPick>() // value -> pick, keeps order, dedupes
+        fun add(label: String, value: String, role: String) {
+            if (value.contains("@")) out.putIfAbsent(value, EmailPick(label, value, role))
         }
+        if (account.contains("@")) add("login (cuenta)", account, "")
+        if (base.contains("@")) {
+            val local = base.substringBefore("@")
+            val domain = base.substringAfter("@")
+            val root = local.substringBefore("+")
+            add("sin alias", "$root@$domain", "")
+            add("+attacker", "$root+attacker@$domain", "attacker")
+            add("+victim", "$root+victim@$domain", "victim")
+        }
+        val picks = out.values.toMutableList()
         val fb = fallbackEmail()
-        val picks = out.map { (value, label) -> label to value }.toMutableList()
-        // The fallback entry: fills it if set, else opens the editor (value "").
-        picks.add(if (fb.isNotEmpty()) "respaldo ($fb)" to fb else "configurar respaldo…" to "")
+        if (fb.isNotEmpty()) picks.add(EmailPick("respaldo ($fb)", fb, "attacker"))
+        picks.add(EmailPick("configurar emails…", "", "config"))
         return picks
     }
 
     private fun showEmailMenu(anchor: View) {
-        val variants = emailVariants(selectedAccountEmail())
+        val variants = emailVariants()
         val menu = PopupMenu(this, anchor)
-        variants.forEachIndexed { i, (label, _) -> menu.menu.add(0, i, i, label) }
+        variants.forEachIndexed { i, p -> menu.menu.add(0, i, i, p.label) }
         menu.setOnMenuItemClickListener { item ->
-            val value = variants[item.itemId].second
-            if (value.isEmpty()) editFallbackEmail() else fillEmail(value)
+            val p = variants[item.itemId]
+            if (p.role == "config") editEmailConfig() else useEmail(p.value, p.role)
             true
         }
         menu.show()
     }
+
+    // useEmail injects the chosen email into the form and, if no test account with
+    // that email exists for the program yet, creates it automatically (the pick
+    // already decides the email) and selects it — ready to register and capture.
+    private fun useEmail(email: String, role: String) {
+        fillEmail(email)
+        val pPos = programSpinner.selectedItemPosition
+        if (pPos !in programIds.indices) { done("Elegí un programa primero."); return }
+        val existing = accountUsernames.indexOfFirst { it.equals(email, ignoreCase = true) }
+        if (existing >= 0) { runOnUiThread { accountSpinner.setSelection(existing) }; return }
+        val pid = programIds[pPos]
+        val domain = programDomain()
+        if (domain.isEmpty()) { done("No pude deducir el dominio — elegí un target primero."); return }
+        setStatus("Creando cuenta $email ...")
+        thread {
+            try {
+                val body = JSONObject()
+                    .put("domain", domain)
+                    .put("username", email)
+                    .put("password", "")
+                    .put("note", role)
+                    .toString()
+                BountexApi.apiPost(this, "/api/programs/$pid/credentials", body)
+                runOnUiThread { done("Cuenta $email creada — seleccionada.") }
+                loadAccounts(pid, email)
+            } catch (e: Exception) {
+                done("No pude crear la cuenta: ${e.message}")
+            }
+        }
+    }
+
+    // programDomain is the host the credential is filed under — the program's root
+    // from the first scope target, falling back to the page open in the WebView.
+    private fun programDomain(): String {
+        val fromTarget = hostOf(targetUrls.firstOrNull())
+        return if (fromTarget.isNotEmpty()) fromTarget else hostOf(web.url)
+    }
+
+    private fun hostOf(u: String?): String = try {
+        if (u.isNullOrBlank()) "" else java.net.URI(if (u.startsWith("http")) u else "https://$u").host ?: ""
+    } catch (_: Exception) { "" }
 
     private fun fillEmail(email: String) {
         if (email.isBlank()) { done("Esa cuenta no tiene email."); return }
