@@ -14,6 +14,7 @@ import {
   TagsIcon,
   TrashIcon,
   TriangleAlertIcon,
+  XIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -26,6 +27,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
@@ -81,6 +83,93 @@ function LabelBadges({ labels }: { labels?: string[] }) {
         </Badge>
       ))}
     </span>
+  );
+}
+
+// ManualLabelEditor lets the operator add/remove hand-set labels on a program.
+// Auto labels (login/account/cloudflare) are managed by the derive and are not
+// shown here — only manual_labels are removable.
+function ManualLabelEditor({ company, onChanged }: { company: Company; onChanged: () => void }) {
+  const [value, setValue] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const manual = company.manual_labels ?? [];
+
+  const add = () => {
+    const label = value.trim();
+    if (!label || busy) return;
+    setBusy(true);
+    api
+      .addCompanyLabel(company.id, label)
+      .then(() => {
+        setValue("");
+        onChanged();
+      })
+      .catch((e) => toast.error(errMsg(e)))
+      .finally(() => setBusy(false));
+  };
+  const remove = (label: string) => {
+    setBusy(true);
+    api
+      .deleteCompanyLabel(company.id, label)
+      .then(onChanged)
+      .catch((e) => toast.error(errMsg(e)))
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="ml-1 size-6 align-middle text-muted-foreground"
+          aria-label={t("Edit labels")}
+        >
+          <TagsIcon className="size-3.5" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-64">
+        <div className="flex flex-col gap-2">
+          <p className="font-medium text-sm">{t("Manual labels")}</p>
+          {manual.length > 0 ? (
+            <div className="flex flex-wrap gap-1">
+              {manual.map((l) => (
+                <Badge key={l} variant="outline" className="gap-1 px-1.5 py-0 font-normal text-[11px]">
+                  {l}
+                  <button
+                    type="button"
+                    className="hover:text-destructive"
+                    onClick={() => remove(l)}
+                    aria-label={t("Remove label")}
+                  >
+                    <XIcon className="size-3" />
+                  </button>
+                </Badge>
+              ))}
+            </div>
+          ) : (
+            <p className="text-muted-foreground text-xs">{t("None yet. Auto labels can't be removed here.")}</p>
+          )}
+          <div className="flex gap-1">
+            <Input
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  add();
+                }
+              }}
+              placeholder={t("new label")}
+              className="h-8"
+            />
+            <Button size="sm" onClick={add} disabled={busy || !value.trim()}>
+              {t("Add")}
+            </Button>
+          </div>
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -212,6 +301,7 @@ function ProgramList() {
                       {c.name}
                     </Link>
                     <LabelBadges labels={c.labels} />
+                    <ManualLabelEditor company={c} onChanged={load} />
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{c.scope?.length ?? 0}</TableCell>
                   <TableCell className="text-right tabular-nums">{c.asset_count ?? 0}</TableCell>

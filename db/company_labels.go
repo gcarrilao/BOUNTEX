@@ -41,6 +41,39 @@ func (s *CompanyStore) AllCompanyLabels() (map[int64][]string, error) {
 	return out, nil
 }
 
+// AllCompanyLabelsBySource returns, per company id, all labels and the manual
+// subset (both sorted). One query, so ListCompanies stays cheap.
+func (s *CompanyStore) AllCompanyLabelsBySource() (all map[int64][]string, manual map[int64][]string, err error) {
+	rows, err := s.db.Query(`SELECT company_id, label, source FROM company_labels`)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	all = map[int64][]string{}
+	manual = map[int64][]string{}
+	for rows.Next() {
+		var id int64
+		var label, source string
+		if err := rows.Scan(&id, &label, &source); err != nil {
+			return nil, nil, err
+		}
+		all[id] = append(all[id], label)
+		if source == "manual" {
+			manual[id] = append(manual[id], label)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	for _, ls := range all {
+		sort.Strings(ls)
+	}
+	for _, ls := range manual {
+		sort.Strings(ls)
+	}
+	return all, manual, nil
+}
+
 // normalizeLabel lowercases and trims a label to a short slug-ish token.
 func normalizeLabel(label string) string {
 	label = strings.ToLower(strings.TrimSpace(label))

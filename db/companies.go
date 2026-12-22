@@ -30,6 +30,9 @@ type CompanyWithScope struct {
 	Scope      []ScopeRule `json:"scope"`
 	AssetCount int         `json:"asset_count"`
 	Labels     []string    `json:"labels"`
+	// ManualLabels is the subset of Labels with source='manual' — the ones the
+	// operator set by hand and can remove (auto labels are managed by the derive).
+	ManualLabels []string `json:"manual_labels"`
 }
 
 // ScopeRule is one company_scope row.
@@ -299,7 +302,7 @@ ORDER BY c.name`)
 	}
 
 	// attach labels (one query, mapped by company id)
-	labels, err := s.AllCompanyLabels()
+	labels, manual, err := s.AllCompanyLabelsBySource()
 	if err != nil {
 		return nil, err
 	}
@@ -308,6 +311,11 @@ ORDER BY c.name`)
 			cws.Labels = ls
 		} else {
 			cws.Labels = []string{}
+		}
+		if ls := manual[cws.ID]; ls != nil {
+			cws.ManualLabels = ls
+		} else {
+			cws.ManualLabels = []string{}
 		}
 	}
 	return out, nil

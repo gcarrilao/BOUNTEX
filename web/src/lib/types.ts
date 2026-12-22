@@ -420,6 +420,8 @@ export interface Company {
   // "login" (has a login/register surface), "account" (an account already exists),
   // "cloudflare" (a scope host is Cloudflare-gated), plus any manual ones.
   labels?: string[];
+  // The subset of labels the operator set by hand (removable; auto labels are not).
+  manual_labels?: string[];
 }
 
 // ---- Programs (a company as what tasks are launched from; server/programs.go) ----

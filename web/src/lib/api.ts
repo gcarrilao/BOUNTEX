@@ -626,6 +626,9 @@ export const api = {
   companies: () => get<Company[]>("/companies").then(arr),
   deriveCompanyLabels: () =>
     post<{ companies: number; counts: Record<string, number> }>("/companies/labels/derive", {}),
+  addCompanyLabel: (id: number, label: string) => post<{ ok: boolean }>(`/companies/${id}/labels`, { label }),
+  deleteCompanyLabel: (id: number, label: string) =>
+    del<{ ok: boolean }>(`/companies/${id}/labels/${encodeURIComponent(label)}`),
   createCompany: (name: string, scope: CompanyScopeRule[]) =>
     post<{ id: number; created: boolean; scope_added?: number; scope_invalid?: number; scope_errors?: string[] }>(
       "/companies",
