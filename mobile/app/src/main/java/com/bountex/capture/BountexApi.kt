@@ -151,6 +151,12 @@ object BountexApi {
         return if (refresh(ctx)) conn?.access else null
     }
 
+    /**
+     * Current OAuth access token (refreshed if near expiry) for the relay's
+     * websocket Authorization header. Call off the main thread (may refresh).
+     */
+    fun bearer(ctx: Context): String? = accessToken(ctx)
+
     // ---------- authenticated calls ----------
     fun apiGet(ctx: Context, path: String): String = api(ctx, "GET", path, null)
     fun apiPost(ctx: Context, path: String, json: String): String = api(ctx, "POST", path, json)

@@ -94,10 +94,13 @@ class Relay(
 
     private fun openOne() {
         val c = client ?: return
-        val req = Request.Builder()
+        val rb = Request.Builder()
             .url("wss://${BountexApi.HOST}:8444/api/relay/phone")
             .header("User-Agent", "BountexRelay/0.1 (Android)")
-            .build()
+        // The server API is behind requireAuth; the mTLS cert satisfies nginx, the
+        // bearer satisfies the API. The token is read on this background thread.
+        BountexApi.bearer(appCtx)?.let { rb.header("Authorization", "Bearer $it") }
+        val req = rb.build()
         val conn = Conn()
         conn.idleCounted.set(true)
         idle.incrementAndGet()
