@@ -73,12 +73,27 @@ const LABEL_VARIANT: Record<string, "default" | "secondary" | "destructive" | "o
   cloudflare: "destructive",
 };
 
+// H1 quality labels render as outline with a tinted border/text so they read as
+// a distinct group from the structural login/account/cloudflare badges.
+const QUALITY_CLASS: Record<string, string> = {
+  fresh: "border-emerald-500/50 text-emerald-600 dark:text-emerald-400",
+  "fast-pay": "border-emerald-500/50 text-emerald-600 dark:text-emerald-400",
+  managed: "border-sky-500/50 text-sky-600 dark:text-sky-400",
+  "low-barrier": "border-sky-500/50 text-sky-600 dark:text-sky-400",
+  "safe-harbor": "border-violet-500/50 text-violet-600 dark:text-violet-400",
+  untouched: "border-amber-500/50 text-amber-600 dark:text-amber-400",
+};
+
 function LabelBadges({ labels }: { labels?: string[] }) {
   if (!labels || labels.length === 0) return null;
   return (
     <span className="ml-2 inline-flex flex-wrap gap-1 align-middle">
       {labels.map((l) => (
-        <Badge key={l} variant={LABEL_VARIANT[l] ?? "outline"} className="px-1.5 py-0 font-normal text-[10px]">
+        <Badge
+          key={l}
+          variant={LABEL_VARIANT[l] ?? "outline"}
+          className={`px-1.5 py-0 font-normal text-[10px] ${QUALITY_CLASS[l] ?? ""}`}
+        >
           {l}
         </Badge>
       ))}
@@ -175,6 +190,12 @@ function ManualLabelEditor({ company, onChanged }: { company: Company; onChanged
 
 const PROGRAM_FILTERS = [
   { key: "worth", label: "Worth a login" },
+  { key: "fresh", label: "Fresh" },
+  { key: "fast-pay", label: "Fast pay" },
+  { key: "managed", label: "Managed triage" },
+  { key: "low-barrier", label: "Low barrier" },
+  { key: "safe-harbor", label: "Safe harbor" },
+  { key: "untouched", label: "Untouched" },
   { key: "login", label: "Has login" },
   { key: "account", label: "Has account" },
   { key: "cloudflare", label: "Cloudflare" },
@@ -185,19 +206,13 @@ type ProgramFilter = (typeof PROGRAM_FILTERS)[number]["key"];
 const hasLabel = (c: Company, l: string) => (c.labels ?? []).includes(l);
 
 // "Worth a login" = has a login surface, no account yet, and not hard-gated.
+// Every other filter but "all" just keeps programs carrying that label.
 function matchesFilter(c: Company, f: ProgramFilter): boolean {
-  switch (f) {
-    case "worth":
-      return hasLabel(c, "login") && !hasLabel(c, "account") && !hasLabel(c, "cloudflare");
-    case "login":
-      return hasLabel(c, "login");
-    case "account":
-      return hasLabel(c, "account");
-    case "cloudflare":
-      return hasLabel(c, "cloudflare");
-    default:
-      return true;
+  if (f === "all") return true;
+  if (f === "worth") {
+    return hasLabel(c, "login") && !hasLabel(c, "account") && !hasLabel(c, "cloudflare");
   }
+  return hasLabel(c, f);
 }
 
 function ProgramList() {

@@ -20,6 +20,18 @@ type reconProgram struct {
 		Kind    string `json:"kind"`    // "include" | "exclude"
 		Pattern string `json:"pattern"` // "*.example.com" | "app.example.com"
 	} `json:"scope"`
+	H1 *reconH1 `json:"h1"` // program-quality signals from the H1 hackers API (nil until h1-sync fills them)
+}
+
+// reconH1 is the per-program quality signal the signup report carries from
+// bountyhound's H1 sync, used to label which programs are worth prioritising.
+type reconH1 struct {
+	FastPayments       *bool    `json:"fast_payments"`
+	TriageActive       *bool    `json:"triage_active"`
+	StartedAcceptingAt string   `json:"started_accepting_at"`
+	SafeHarbor         *bool    `json:"safe_harbor"`
+	SignalRequirement  *float64 `json:"signal_requirement"`
+	ReportsForUser     *int     `json:"reports_for_user"`
 }
 
 type reconReport struct {
