@@ -52,6 +52,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         status = findViewById(R.id.status)
+        findViewById<TextView>(R.id.appTitle).text = "BOUNTEX Capture  v${appVersion()}"
         BountexApi.load(this)
         findViewById<Button>(R.id.pickCert).setOnClickListener { pickCert() }
         findViewById<Button>(R.id.testConn).setOnClickListener { testConn() }
@@ -101,6 +102,13 @@ class MainActivity : AppCompatActivity() {
             if (relayOn) "Egress por el celu activo — mirá la notificación para el estado."
             else "Apagado. Encendelo para analizar apps con Cloudflare desde la IP del celu."
     }
+
+    private fun appVersion(): String =
+        try {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
+        } catch (_: Exception) {
+            "?"
+        }
 
     private fun setStatus(s: String) = runOnUiThread { status.text = s }
 

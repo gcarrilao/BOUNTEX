@@ -6,6 +6,11 @@
     android:padding="12dp">
 
     <Spinner
+        android:id="@+id/filterSpinner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <Spinner
         android:id="@+id/programSpinner"
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />

@@ -29,6 +29,7 @@ import kotlin.concurrent.thread
  */
 class CaptureActivity : AppCompatActivity() {
 
+    private lateinit var filterSpinner: Spinner
     private lateinit var programSpinner: Spinner
     private lateinit var accountSpinner: Spinner
     private lateinit var targetSpinner: Spinner
@@ -40,12 +41,24 @@ class CaptureActivity : AppCompatActivity() {
     private var accountIds = listOf<Long>()
     private var targetUrls = listOf<String>()
 
+    // Full program list + their labels (from /api/companies), filtered into the
+    // program spinner by the chosen filter so the picker isn't a wall of apps.
+    private var allProgramIds = listOf<String>()
+    private var allProgramNames = listOf<String>()
+    private var labelsById = mapOf<String, List<String>>()
+
+    // Filters mirror the web Programs page. "Con login" is the default: it drops
+    // the programs with no login surface (nothing to capture there).
+    private val filters = listOf("Con login", "Worth login", "Cloudflare", "Todos")
+    private var filterKey = "Con login"
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_capture)
         BountexApi.load(this)
 
+        filterSpinner = findViewById(R.id.filterSpinner)
         programSpinner = findViewById(R.id.programSpinner)
         accountSpinner = findViewById(R.id.accountSpinner)
         targetSpinner = findViewById(R.id.targetSpinner)
@@ -83,10 +96,54 @@ class CaptureActivity : AppCompatActivity() {
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
 
+        filterSpinner.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item,
+            filters.map { "Filtro: $it" }
+        )
+        filterSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                if (pos in filters.indices && filters[pos] != filterKey) {
+                    filterKey = filters[pos]
+                    applyFilter()
+                }
+            }
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+
         loadPrograms()
     }
 
     private fun setStatus(s: String) = runOnUiThread { status.text = s }
+
+    // keep(labels) decides if a program passes the current filter.
+    private fun keep(labels: List<String>): Boolean = when (filterKey) {
+        "Con login" -> "login" in labels
+        "Worth login" -> "login" in labels && "account" !in labels && "cloudflare" !in labels
+        "Cloudflare" -> "cloudflare" in labels
+        else -> true
+    }
+
+    // applyFilter rebuilds the program spinner from the full list using labelsById.
+    private fun applyFilter() {
+        val ids = ArrayList<String>()
+        val names = ArrayList<String>()
+        for (i in allProgramIds.indices) {
+            val pid = allProgramIds[i]
+            val labels = labelsById[pid] ?: emptyList()
+            if (!keep(labels)) continue
+            ids.add(pid)
+            val tag = if (labels.isEmpty()) "" else "  [${labels.joinToString(",")}]"
+            names.add("${allProgramNames[i]}$tag")
+        }
+        runOnUiThread {
+            programIds = ids
+            programSpinner.adapter = ArrayAdapter(
+                this, android.R.layout.simple_spinner_dropdown_item,
+                if (names.isEmpty()) listOf("(ningún programa con este filtro)") else names
+            )
+            status.text = "${ids.size} programa(s) · filtro: $filterKey. Elegí uno, logueate y Capturar."
+        }
+    }
 
     /** Prominent result: status line + a long Toast, so it is never missed. */
     private fun done(s: String) = runOnUiThread {
@@ -98,22 +155,34 @@ class CaptureActivity : AppCompatActivity() {
         setStatus("Cargando programas ...")
         thread {
             try {
+                // Labels per company (id -> [login, account, cloudflare, ...]).
+                labelsById = try {
+                    val cs = JSONArray(BountexApi.apiGet(this, "/api/companies"))
+                    val m = HashMap<String, List<String>>()
+                    for (i in 0 until cs.length()) {
+                        val o = cs.getJSONObject(i)
+                        val la = o.optJSONArray("labels") ?: JSONArray()
+                        val list = ArrayList<String>()
+                        for (k in 0 until la.length()) list.add(la.getString(k))
+                        m[o.get("id").toString()] = list
+                    }
+                    m
+                } catch (_: Exception) {
+                    emptyMap()
+                }
+
                 val j = JSONObject(BountexApi.apiGet(this, "/api/ext/context?url="))
                 val arr = j.optJSONArray("programs") ?: JSONArray()
-                val labels = ArrayList<String>()
                 val ids = ArrayList<String>()
+                val names = ArrayList<String>()
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
                     ids.add(o.getString("id"))
-                    labels.add("${o.optString("name")} (${o.getString("id")})")
+                    names.add(o.optString("name").ifEmpty { "programa ${o.getString("id")}" })
                 }
-                runOnUiThread {
-                    programIds = ids
-                    programSpinner.adapter = ArrayAdapter(
-                        this, android.R.layout.simple_spinner_dropdown_item, labels
-                    )
-                    status.text = "Elegí programa y cuenta, logueate en el sitio y tocá Capturar sesión."
-                }
+                allProgramIds = ids
+                allProgramNames = names
+                applyFilter()
             } catch (e: Exception) {
                 setStatus("Error cargando programas: ${e.message}")
             }
