@@ -139,18 +139,33 @@ class CaptureActivity : AppCompatActivity() {
         else -> true
     }
 
-    // applyFilter rebuilds the program spinner from the full list using labelsById.
+    // Priority score (mirrors the web Programs page): managed triage and low barrier
+    // weigh most, for the goal "report and get a response".
+    private fun scoreOf(labels: List<String>): Int {
+        var s = 0
+        if ("managed" in labels) s += 3
+        if ("low-barrier" in labels) s += 2
+        if ("fresh" in labels) s += 2
+        if ("untouched" in labels) s += 1
+        if ("fast-pay" in labels) s += 1
+        if ("safe-harbor" in labels) s += 1
+        return s
+    }
+
+    // applyFilter rebuilds the program spinner from the full list, ranked by score.
     private fun applyFilter() {
-        val ids = ArrayList<String>()
-        val names = ArrayList<String>()
+        data class Row(val id: String, val name: String, val score: Int)
+        val rows = ArrayList<Row>()
         for (i in allProgramIds.indices) {
             val pid = allProgramIds[i]
             val labels = labelsById[pid] ?: emptyList()
             if (!keep(labels)) continue
-            ids.add(pid)
             val tag = if (labels.isEmpty()) "" else "  [${labels.joinToString(",")}]"
-            names.add("${allProgramNames[i]}$tag")
+            rows.add(Row(pid, "${allProgramNames[i]}$tag", scoreOf(labels)))
         }
+        rows.sortWith(compareByDescending<Row> { it.score }.thenBy { it.name })
+        val ids = ArrayList(rows.map { it.id })
+        val names = ArrayList(rows.map { if (it.score > 0) "${it.score} · ${it.name}" else it.name })
         runOnUiThread {
             programIds = ids
             programSpinner.adapter = ArrayAdapter(

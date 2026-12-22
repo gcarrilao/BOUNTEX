@@ -215,6 +215,22 @@ function matchesFilter(c: Company, f: ProgramFilter): boolean {
   return hasLabel(c, f);
 }
 
+// Priority score: how worth hunting a program is, given the H1 quality signals.
+// Weighted for the goal "report and get a response" — managed triage (consistent
+// response) and low barrier (can report without rep) count most. Tweak here.
+const PRIORITY_WEIGHTS: Record<string, number> = {
+  managed: 3,
+  "low-barrier": 2,
+  fresh: 2,
+  untouched: 1,
+  "fast-pay": 1,
+  "safe-harbor": 1,
+};
+
+function priorityScore(c: Company): number {
+  return (c.labels ?? []).reduce((s, l) => s + (PRIORITY_WEIGHTS[l] ?? 0), 0);
+}
+
 function ProgramList() {
   const [items, setItems] = React.useState<Company[] | null>(null);
   const [error, setError] = React.useState("");
@@ -247,7 +263,13 @@ function ProgramList() {
       .finally(() => setDeriving(false));
   }, [load]);
 
-  const shown = React.useMemo(() => (items ?? []).filter((c) => matchesFilter(c, filter)), [items, filter]);
+  const shown = React.useMemo(
+    () =>
+      (items ?? [])
+        .filter((c) => matchesFilter(c, filter))
+        .sort((a, b) => priorityScore(b) - priorityScore(a) || a.name.localeCompare(b.name)),
+    [items, filter],
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -312,6 +334,14 @@ function ProgramList() {
               {shown.map((c) => (
                 <TableRow key={c.id}>
                   <TableCell>
+                    {priorityScore(c) > 0 ? (
+                      <span
+                        className="mr-2 inline-flex w-5 justify-center rounded bg-muted px-1 font-mono text-[11px] text-muted-foreground tabular-nums align-middle"
+                        title="Priority score"
+                      >
+                        {priorityScore(c)}
+                      </span>
+                    ) : null}
                     <Link href={`/function/programs?id=${c.id}`} className="font-medium hover:underline">
                       {c.name}
                     </Link>
