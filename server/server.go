@@ -986,6 +986,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/programs/{id}/exclusions/{eid}", s.deleteProgramExclusion)
 	mux.HandleFunc("POST /api/programs/{id}/credentials", s.addProgramCredential)
 	mux.HandleFunc("DELETE /api/programs/{id}/credentials/{cid}", s.deleteProgramCredential)
+	mux.HandleFunc("GET /api/programs/{id}/credentials/{cid}/password", s.programCredentialPassword)
 	mux.HandleFunc("POST /api/programs/{id}/tasks", s.launchProgramTask)
 	mux.HandleFunc("POST /api/companies/reattribute", s.reattribute)
 

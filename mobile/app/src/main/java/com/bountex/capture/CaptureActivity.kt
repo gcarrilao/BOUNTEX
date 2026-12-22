@@ -11,6 +11,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
@@ -40,6 +41,7 @@ class CaptureActivity : AppCompatActivity() {
 
     private var programIds = listOf<String>()
     private var accountIds = listOf<Long>()
+    private var accountUsernames = listOf<String>()
     private var targetUrls = listOf<String>()
 
     // Full program list + their labels (from /api/companies), filtered into the
@@ -83,6 +85,12 @@ class CaptureActivity : AppCompatActivity() {
         findViewById<Button>(R.id.configToggle).setOnClickListener {
             configPanel.visibility = if (configPanel.visibility == View.GONE) View.VISIBLE else View.GONE
         }
+        findViewById<Button>(R.id.fillEmailBtn).apply {
+            setOnClickListener { fillEmail(selectedAccountEmail()) } // default: the account's login
+            setOnLongClickListener { editFallbackEmail(); true }     // long-press edits the fallback
+        }
+        findViewById<Button>(R.id.fillEmailMenuBtn).setOnClickListener { showEmailMenu(it) }
+        findViewById<Button>(R.id.fillPassBtn).setOnClickListener { fillPassword() }
 
         programSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
@@ -227,14 +235,17 @@ class CaptureActivity : AppCompatActivity() {
                 val arr = j.optJSONArray("accounts") ?: JSONArray()
                 val labels = ArrayList<String>()
                 val ids = ArrayList<Long>()
+                val usernames = ArrayList<String>()
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
                     ids.add(o.getLong("id"))
+                    usernames.add(o.optString("username"))
                     val sess = if (o.has("identity")) " ·✓sesión" else ""
                     labels.add("${o.optString("username", "cuenta ${o.getLong("id")}")}$sess")
                 }
                 runOnUiThread {
                     accountIds = ids
+                    accountUsernames = usernames
                     accountSpinner.adapter = ArrayAdapter(
                         this, android.R.layout.simple_spinner_dropdown_item,
                         if (labels.isEmpty()) listOf("(sin cuentas — creá una)") else labels
@@ -367,6 +378,120 @@ class CaptureActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 done("Falló el envío: ${e.message}")
             }
+        }
+    }
+
+    // ---- Autofill helpers: fill the WebView login form from the chosen account ----
+
+    private fun selectedAccountEmail(): String {
+        val pos = accountSpinner.selectedItemPosition
+        return if (pos in accountUsernames.indices) accountUsernames[pos] else ""
+    }
+
+    // The fallback email is operator-set and lives only on the device (never in the
+    // repo), used when a site rejects the account's alias or alias domain.
+    private fun fallbackEmail(): String =
+        getPreferences(MODE_PRIVATE).getString("fallback_email", "") ?: ""
+
+    private fun editFallbackEmail() {
+        val input = EditText(this).apply {
+            setText(fallbackEmail()); hint = "tu-email@ejemplo.com"; setSelection(text.length)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Email de respaldo")
+            .setMessage("Se usa cuando el sitio no acepta el alias o el dominio del alias.")
+            .setView(input)
+            .setPositiveButton("Guardar") { _, _ ->
+                getPreferences(MODE_PRIVATE).edit()
+                    .putString("fallback_email", input.text.toString().trim()).apply()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    // emailVariants builds the picks: the account login, the de-aliased base, the
+    // two role aliases, and the configurable fallback. The alias encodes the role.
+    private fun emailVariants(email: String): List<Pair<String, String>> {
+        val out = LinkedHashMap<String, String>() // value -> label, keeps order, dedupes
+        fun add(label: String, value: String) { if (value.contains("@")) out.putIfAbsent(value, label) }
+        if (email.contains("@")) {
+            val local = email.substringBefore("@")
+            val domain = email.substringAfter("@")
+            val base = local.substringBefore("+")
+            add("login (cuenta)", email)
+            add("sin alias", "$base@$domain")
+            add("+attacker", "$base+attacker@$domain")
+            add("+victim", "$base+victim@$domain")
+        }
+        val fb = fallbackEmail()
+        val picks = out.map { (value, label) -> label to value }.toMutableList()
+        // The fallback entry: fills it if set, else opens the editor (value "").
+        picks.add(if (fb.isNotEmpty()) "respaldo ($fb)" to fb else "configurar respaldo…" to "")
+        return picks
+    }
+
+    private fun showEmailMenu(anchor: View) {
+        val variants = emailVariants(selectedAccountEmail())
+        val menu = PopupMenu(this, anchor)
+        variants.forEachIndexed { i, (label, _) -> menu.menu.add(0, i, i, label) }
+        menu.setOnMenuItemClickListener { item ->
+            val value = variants[item.itemId].second
+            if (value.isEmpty()) editFallbackEmail() else fillEmail(value)
+            true
+        }
+        menu.show()
+    }
+
+    private fun fillEmail(email: String) {
+        if (email.isBlank()) { done("Esa cuenta no tiene email."); return }
+        injectValue(email, "Email")
+    }
+
+    private fun fillPassword() {
+        val pPos = programSpinner.selectedItemPosition
+        val aPos = accountSpinner.selectedItemPosition
+        if (pPos !in programIds.indices) { done("Elegí un programa."); return }
+        if (aPos !in accountIds.indices) { done("Elegí una cuenta."); return }
+        val pid = programIds[pPos]
+        val cid = accountIds[aPos]
+        setStatus("Trayendo password ...")
+        thread {
+            try {
+                val j = JSONObject(BountexApi.apiGet(this, "/api/programs/$pid/credentials/$cid/password"))
+                val pw = j.optString("password")
+                if (pw.isEmpty()) { done("Esa cuenta no tiene password guardada."); return@thread }
+                runOnUiThread { injectValue(pw, "Password") }
+            } catch (e: Exception) {
+                done("No pude traer la password: ${e.message}")
+            }
+        }
+    }
+
+    // injectValue sets the value of the focused field (or the first visible input)
+    // using the native setter + input/change events, so React-controlled forms see it.
+    private fun injectValue(value: String, what: String) {
+        val v = JSONObject.quote(value)
+        val js = """
+            (function(val){
+              function ok(e){ return e && (e.tagName==='INPUT'||e.tagName==='TEXTAREA') && !e.disabled && !e.readOnly; }
+              var el = document.activeElement;
+              if(!ok(el)){
+                var ins = Array.prototype.slice.call(document.querySelectorAll('input,textarea'));
+                el = ins.filter(function(i){ var s=getComputedStyle(i); return i.type!=='hidden'&&s.display!=='none'&&s.visibility!=='hidden'&&i.offsetParent!==null; })[0];
+              }
+              if(!ok(el)) return 'no-field';
+              el.focus();
+              var proto = el.tagName==='TEXTAREA'?window.HTMLTextAreaElement.prototype:window.HTMLInputElement.prototype;
+              var setter = Object.getOwnPropertyDescriptor(proto,'value').set;
+              setter.call(el, val);
+              el.dispatchEvent(new Event('input',{bubbles:true}));
+              el.dispatchEvent(new Event('change',{bubbles:true}));
+              return 'ok';
+            })($v);
+        """.trimIndent()
+        web.evaluateJavascript(js) { r ->
+            if (r != null && r.contains("no-field")) done("Tocá primero el campo del formulario.")
+            else setStatus("$what inyectado.")
         }
     }
 }

@@ -252,6 +252,35 @@ func (s *Server) deleteProgramCredential(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
+// GET /api/programs/{id}/credentials/{cid}/password — the real password of one
+// test account, so the capture app can autofill the login form. This deliberately
+// crosses the usual "passwords never leave the server" rule: it is gated by the
+// app's mTLS + OAuth, scoped to a single credential of a single program, and only
+// ever returns the operator's own throwaway test-account passwords. Never logged.
+func (s *Server) programCredentialPassword(w http.ResponseWriter, r *http.Request) {
+	id, _, ok := s.programID(w, r)
+	if !ok {
+		return
+	}
+	cid, err := strconv.ParseInt(r.PathValue("cid"), 10, 64)
+	if err != nil {
+		writeErr(w, 400, "invalid account id")
+		return
+	}
+	creds, err := s.m.pg.ProgramCredentials(id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	for _, c := range creds {
+		if c.ID == cid {
+			writeJSON(w, 200, map[string]any{"username": c.Username, "password": c.Password})
+			return
+		}
+	}
+	writeErr(w, 404, "account not found")
+}
+
 // POST /api/programs/{id}/tasks {name, goal, description, post_exploitation,
 // target_gate} — launches a task from the program: linked to it (its scope),
 // inheriting rules, accounts and sessions. Goal is the prompt.
