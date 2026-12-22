@@ -60,6 +60,10 @@ type Server struct {
 	engine   *Engine
 	ctx      context.Context
 
+	// phoneRelay reverse-tunnels Cloudflare-gated egress through the operator's
+	// phone; nil until New sets it. Its websocket route is wired in Handler.
+	phoneRelay *phoneRelay
+
 	// mcpAPIHandler is the authenticated /api handler that MCP tool calls are
 	// replayed into (set in Handler; see mcp.go).
 	mcpAPIHandler http.Handler
@@ -381,6 +385,10 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	} else {
 		log.Printf("[engine] no LLM provider configured — engine idle until set via /api/llm or env")
 	}
+	// Phone relay: Cloudflare-gated egress hops out through the operator's phone.
+	// The SOCKS listener (dialed by task egress proxies) starts only when
+	// ARTEX_RELAY_SOCKS names a bind address; the websocket route is always wired.
+	s.phoneRelay = startPhoneRelay(s.ctx, strings.TrimSpace(os.Getenv("ARTEX_RELAY_SOCKS")))
 	s.initTaskArchiveStore()
 	// Headers a task's program requires go on every recorded in-scope request.
 	if tr := s.m.Traffic(); tr != nil {
@@ -860,6 +868,9 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	s.registerSideRoutes(mux)
 	s.registerSharedBrowserRoutes(mux)
+	if s.phoneRelay != nil {
+		mux.HandleFunc("GET /api/relay/phone", s.phoneRelay.handlePhoneWS)
+	}
 
 	// Auth routes — exempt from JWT check (handled in requireAuth)
 	mux.HandleFunc("GET /api/auth/status", s.authStatus)
