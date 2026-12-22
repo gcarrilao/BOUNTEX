@@ -48,10 +48,13 @@ class CaptureActivity : AppCompatActivity() {
     private var allProgramNames = listOf<String>()
     private var labelsById = mapOf<String, List<String>>()
 
-    // Filters mirror the web Programs page. "Con login" is the default: it drops
-    // the programs with no login surface (nothing to capture there).
-    private val filters = listOf("Con login", "Worth login", "Cloudflare", "Todos")
-    private var filterKey = "Con login"
+    // Filters mirror the web Programs page. "Worth login" is the default (worth a
+    // login = worth scanning); the H1-quality filters narrow it further.
+    private val filters = listOf(
+        "Worth login", "Fresh", "Fast pay", "Managed", "Low barrier", "Safe harbor",
+        "Untouched", "Con login", "Cloudflare", "Todos",
+    )
+    private var filterKey = "Worth login"
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -126,6 +129,12 @@ class CaptureActivity : AppCompatActivity() {
     private fun keep(labels: List<String>): Boolean = when (filterKey) {
         "Con login" -> "login" in labels
         "Worth login" -> "login" in labels && "account" !in labels && "cloudflare" !in labels
+        "Fresh" -> "fresh" in labels
+        "Fast pay" -> "fast-pay" in labels
+        "Managed" -> "managed" in labels
+        "Low barrier" -> "low-barrier" in labels
+        "Safe harbor" -> "safe-harbor" in labels
+        "Untouched" -> "untouched" in labels
         "Cloudflare" -> "cloudflare" in labels
         else -> true
     }
