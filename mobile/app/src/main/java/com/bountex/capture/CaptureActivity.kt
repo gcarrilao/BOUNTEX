@@ -29,6 +29,7 @@ import kotlin.concurrent.thread
  */
 class CaptureActivity : AppCompatActivity() {
 
+    private lateinit var configPanel: LinearLayout
     private lateinit var filterSpinner: Spinner
     private lateinit var programSpinner: Spinner
     private lateinit var accountSpinner: Spinner
@@ -58,6 +59,7 @@ class CaptureActivity : AppCompatActivity() {
         setContentView(R.layout.activity_capture)
         BountexApi.load(this)
 
+        configPanel = findViewById(R.id.configPanel)
         filterSpinner = findViewById(R.id.filterSpinner)
         programSpinner = findViewById(R.id.programSpinner)
         accountSpinner = findViewById(R.id.accountSpinner)
@@ -75,6 +77,9 @@ class CaptureActivity : AppCompatActivity() {
         findViewById<Button>(R.id.goBtn).setOnClickListener { loadUrl() }
         findViewById<Button>(R.id.newAccountBtn).setOnClickListener { newAccount() }
         findViewById<Button>(R.id.captureBtn).setOnClickListener { capture() }
+        findViewById<Button>(R.id.configToggle).setOnClickListener {
+            configPanel.visibility = if (configPanel.visibility == View.GONE) View.VISIBLE else View.GONE
+        }
 
         programSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
@@ -91,6 +96,8 @@ class CaptureActivity : AppCompatActivity() {
                 if (pos in targetUrls.indices) {
                     urlInput.setText(targetUrls[pos])
                     web.loadUrl(targetUrls[pos])
+                    // collapse the pickers so the WebView gets the full screen
+                    configPanel.visibility = View.GONE
                 }
             }
             override fun onNothingSelected(p: AdapterView<*>?) {}
