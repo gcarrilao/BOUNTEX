@@ -42,6 +42,19 @@
             android:paddingEnd="10dp"
             android:text="Ir" />
 
+        <!-- ⧉ re-opens the surface (signup app) picker for the current program, so the
+             operator can switch surfaces without re-picking the program. -->
+        <Button
+            android:id="@+id/surfaceBtn"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:textSize="18sp"
+            android:text="⧉" />
+
         <Button
             android:id="@+id/fullscreenBtn"
             style="?android:attr/buttonBarButtonStyle"
@@ -113,6 +126,58 @@
                     android:id="@+id/targetSpinner"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content" />
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- Surface picker overlay: lists the program's self-serve signup surfaces
+             (per-asset), each with a difficulty badge. Same overlay pattern as the
+             config panel; picking a row opens that register URL in the WebView. -->
+        <ScrollView
+            android:id="@+id/surfacePicker"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top"
+            android:background="?android:attr/colorBackground"
+            android:elevation="12dp"
+            android:padding="8dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:paddingStart="4dp"
+                        android:text="Apps para registrarse"
+                        android:textColor="@color/bx_text"
+                        android:textSize="14sp" />
+
+                    <Button
+                        android:id="@+id/surfacePickerClose"
+                        style="?android:attr/buttonBarButtonStyle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minWidth="0dp"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="✕" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/surfaceList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
             </LinearLayout>
         </ScrollView>
 

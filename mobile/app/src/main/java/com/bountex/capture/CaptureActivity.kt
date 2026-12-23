@@ -53,6 +53,9 @@ class CaptureActivity : AppCompatActivity() {
     private lateinit var captureRow: View
     private lateinit var exitFullscreenBtn: Button
     private lateinit var recBtn: Button
+    private lateinit var surfaceBtn: Button
+    private lateinit var surfacePicker: View
+    private lateinit var surfaceList: LinearLayout
     // Neutral colour of the ▶ button, captured at onCreate to restore it (F4).
     private var defaultBtnColor = 0
     // Fullscreen: hide the system bars + all app chrome, leaving only the WebView.
@@ -91,12 +94,33 @@ class CaptureActivity : AppCompatActivity() {
     // Run the login-cleaner on every page load (F8); device-only, default off.
     private var autoClean = false
 
-    // Programs whose login is federated SSO (Google/Azure): flagged on the device
-    // when the WebView lands on an SSO host, then dropped from "Worth login".
-    private var ssoPrograms = mutableSetOf<String>()
+    // Signup/register surfaces (per-ASSET) of the selected program. The chosen one is
+    // `currentSurfaceUrl`; an SSO bounce flags THAT surface server-side, never the
+    // whole program. The program's "login" label is server-derived from "has >=1
+    // capturable surface", so "Worth login" already reflects surfaces.
+    private var currentSurfaces = listOf<Surface>()
+    private var currentSurfaceUrl: String? = null
+    // Surfaces already flagged SSO this program-load — flag each at most once.
+    private val flaggedSurfaces = mutableSetOf<String>()
+    // Suppress the targetSpinner's adapter-set auto-open: the surface flow owns the
+    // initial page open on program select; a manual target pick still navigates.
+    private var ignoreTargetAutoOpen = false
+    // 0-surface fallback: open the first scope target, but it may not be loaded yet
+    // when the surface fetch returns — open it once the targets arrive.
+    private var openScopeTargetPending = false
     // Restore the last page across launches: (programId, url) to reopen once loaded.
     private var pendingRestore: Pair<String, String>? = null
     private var restored = false
+
+    // A program's self-serve signup surface (per-asset), from /api/companies/{id}/surfaces.
+    // signup difficulty ∈ easy|spa|gated|captcha|phone|"".
+    private data class Surface(
+        val url: String,
+        val signup: String,
+        val source: String,
+        val capturable: Boolean,
+        val flagReason: String,
+    )
 
     // Full program list + their labels (from /api/companies), filtered into the
     // program spinner by the chosen filter so the picker isn't a wall of apps.
@@ -133,12 +157,14 @@ class CaptureActivity : AppCompatActivity() {
         captureRow = findViewById(R.id.captureRow)
         exitFullscreenBtn = findViewById(R.id.exitFullscreenBtn)
         recBtn = findViewById(R.id.recBtn)
+        surfaceBtn = findViewById(R.id.surfaceBtn)
+        surfacePicker = findViewById(R.id.surfacePicker)
+        surfaceList = findViewById(R.id.surfaceList)
         defaultBtnColor = captureBtn.currentTextColor
 
-        // Restore the last filter + the SSO-flagged programs from the device.
+        // Restore the last filter from the device.
         val prefs = getPreferences(MODE_PRIVATE)
         filterKey = prefs.getString("last_filter", filterKey) ?: filterKey
-        ssoPrograms = prefs.getStringSet("sso_programs", emptySet())!!.toMutableSet()
         autoClean = prefs.getBoolean("auto_clean", false)
 
         web.settings.javaScriptEnabled = true
@@ -175,6 +201,8 @@ class CaptureActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.fullscreenBtn).setOnClickListener { setFullscreen(true) }
         exitFullscreenBtn.setOnClickListener { setFullscreen(false) }
+        surfaceBtn.setOnClickListener { toggleSurfacePicker() }
+        findViewById<Button>(R.id.surfacePickerClose).setOnClickListener { surfacePicker.visibility = View.GONE }
         findViewById<Button>(R.id.fillEmailBtn).apply {
             setOnClickListener { smartFill("email") }          // smart: fills the field actually present (F5)
             setOnLongClickListener { editEmailConfig(); true }  // long-press edits the email bases
@@ -196,8 +224,14 @@ class CaptureActivity : AppCompatActivity() {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
                 if (pos in programIds.indices) {
                     getPreferences(MODE_PRIVATE).edit().putString("last_program_id", programIds[pos]).apply()
+                    // The surface flow owns the initial page open; don't let the target
+                    // spinner's adapter-set auto-fire pre-empt it.
+                    ignoreTargetAutoOpen = true
+                    openScopeTargetPending = false
+                    surfacePicker.visibility = View.GONE
                     loadAccounts(programIds[pos])
                     loadTargets(programIds[pos])
+                    loadSurfaces(programIds[pos])
                 }
             }
             override fun onNothingSelected(p: AdapterView<*>?) {}
@@ -227,19 +261,16 @@ class CaptureActivity : AppCompatActivity() {
         targetSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
                 if (pos in targetUrls.indices) {
-                    // Restoring the last page: load the saved URL only when this is the
-                    // program it belongs to. While a restore is pending for ANOTHER
-                    // program (the spinner's position-0 auto-fire), skip — don't stomp it.
-                    val pr = pendingRestore
-                    val url = when {
-                        pr == null -> targetUrls[pos]
-                        pr.first == selectedProgramId() -> { pendingRestore = null; pr.second }
-                        else -> return
+                    // The surface flow owns the initial open on program select; swallow
+                    // the adapter-set auto-fire once (restore / surfaces / 0-surface
+                    // fallback are all handled by loadSurfaces). A genuine manual target
+                    // pick below navigates to a scope root — not a capturable surface.
+                    if (ignoreTargetAutoOpen) {
+                        ignoreTargetAutoOpen = false
+                        return
                     }
-                    urlInput.setText(url)
-                    web.loadUrl(url)
-                    // collapse the pickers so the WebView gets the full screen
-                    configPanel.visibility = View.GONE
+                    currentSurfaceUrl = null
+                    openUrlCollapsing(targetUrls[pos])
                 }
             }
             override fun onNothingSelected(p: AdapterView<*>?) {}
@@ -301,8 +332,8 @@ class CaptureActivity : AppCompatActivity() {
         for (i in allProgramIds.indices) {
             val pid = allProgramIds[i]
             val labels = labelsById[pid] ?: emptyList()
-            // Flagged-SSO programs drop out of "Worth login" (no login to capture).
-            if (filterKey == "Worth login" && pid in ssoPrograms) continue
+            // SSO/capturable is now per-surface and server-derived: the "login" label
+            // already means "has >=1 capturable surface", so no device-side exclusion.
             if (!keep(labels)) continue
             val tag = if (labels.isEmpty()) "" else "  [${labels.joinToString(",")}]"
             rows.add(Row(pid, "${allProgramNames[i]}$tag", scoreOf(labels)))
@@ -356,7 +387,7 @@ class CaptureActivity : AppCompatActivity() {
         autofillBar.visibility = chrome
         captureRow.visibility = chrome
         fieldHint.visibility = chrome
-        if (on) configPanel.visibility = View.GONE
+        if (on) { configPanel.visibility = View.GONE; surfacePicker.visibility = View.GONE }
         exitFullscreenBtn.visibility = if (on) View.VISIBLE else View.GONE
     }
 
@@ -699,6 +730,12 @@ class CaptureActivity : AppCompatActivity() {
                         this, android.R.layout.simple_spinner_dropdown_item,
                         if (list.isEmpty()) listOf("(sin targets en el scope)") else list
                     )
+                    // 0-surface fallback was waiting for the targets to load.
+                    if (openScopeTargetPending && list.isNotEmpty()) {
+                        openScopeTargetPending = false
+                        ignoreTargetAutoOpen = false
+                        openUrlCollapsing(list.first())
+                    }
                 }
             } catch (e: Exception) {
                 setStatus("Error cargando targets: ${e.message}")
@@ -711,6 +748,141 @@ class CaptureActivity : AppCompatActivity() {
         if (u.isEmpty()) return
         if (!u.startsWith("http")) u = "https://$u"
         web.loadUrl(u)
+    }
+
+    // ---- Per-asset signup surfaces: fetch, pick, open ----
+
+    // loadSurfaces fetches the program's capturable signup surfaces and owns the
+    // initial page open on program select: a restore reopens the saved page; >=2
+    // surfaces show the picker; exactly 1 opens directly; 0 falls back to the first
+    // scope target (currentSurfaceUrl = null). Runs the network off the UI thread.
+    private fun loadSurfaces(programId: String) {
+        thread {
+            val surfaces = try {
+                val raw = BountexApi.apiGet(this, "/api/companies/$programId/surfaces?capturable=true")
+                val arr = JSONObject(raw).optJSONArray("surfaces") ?: JSONArray()
+                val out = ArrayList<Surface>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    out.add(
+                        Surface(
+                            url = o.optString("url"),
+                            signup = o.optString("signup"),
+                            source = o.optString("source"),
+                            capturable = o.optBoolean("capturable", true),
+                            flagReason = o.optString("flag_reason"),
+                        )
+                    )
+                }
+                out.filter { it.url.isNotBlank() }
+            } catch (e: Exception) {
+                setStatus("No pude cargar las apps del programa: ${e.message}")
+                return@thread
+            }
+            runOnUiThread {
+                // Drop a stale response if the operator already moved to another program.
+                if (selectedProgramId() != programId) return@runOnUiThread
+                currentSurfaces = surfaces
+                flaggedSurfaces.clear()
+                val restoreUrl = pendingRestore?.takeIf { it.first == programId }?.second
+                pendingRestore = null
+                when {
+                    restoreUrl != null -> {
+                        // Resume on the saved page; treat it as the active surface only
+                        // when it matches one, so SSO-bounce flags the right asset.
+                        currentSurfaceUrl = if (surfaces.any { it.url == restoreUrl }) restoreUrl else null
+                        openUrlCollapsing(restoreUrl)
+                    }
+                    surfaces.size >= 2 -> { currentSurfaceUrl = null; showSurfacePicker() }
+                    surfaces.size == 1 -> openSurface(surfaces[0])
+                    else -> {
+                        // 0 capturable surfaces (shouldn't happen for worth-login
+                        // programs): fall back to the program's scope domain.
+                        currentSurfaceUrl = null
+                        if (targetUrls.isNotEmpty()) openUrlCollapsing(targetUrls.first())
+                        else openScopeTargetPending = true
+                    }
+                }
+            }
+        }
+    }
+
+    private fun openSurface(s: Surface) {
+        currentSurfaceUrl = s.url
+        surfacePicker.visibility = View.GONE
+        openUrlCollapsing(s.url)
+    }
+
+    // openUrlCollapsing loads a URL and collapses the overlays so the WebView gets the
+    // full screen. last_url (saved on page start) carries the surface across launches.
+    private fun openUrlCollapsing(url: String) {
+        urlInput.setText(url)
+        web.loadUrl(url)
+        configPanel.visibility = View.GONE
+    }
+
+    private fun toggleSurfacePicker() {
+        if (surfacePicker.visibility == View.VISIBLE) surfacePicker.visibility = View.GONE
+        else showSurfacePicker()
+    }
+
+    private fun showSurfacePicker() {
+        if (currentSurfaces.isEmpty()) { done("Este programa no tiene apps capturables."); return }
+        configPanel.visibility = View.GONE
+        renderSurfaceList()
+        surfacePicker.visibility = View.VISIBLE
+    }
+
+    // renderSurfaceList (re)builds a clickable row per surface: url + a difficulty
+    // badge. Reuses the BxBar surface + dark palette.
+    private fun renderSurfaceList() {
+        surfaceList.removeAllViews()
+        if (currentSurfaces.isEmpty()) {
+            surfaceList.addView(TextView(this).apply {
+                text = "No quedan apps capturables en este programa."
+                setTextColor(ContextCompat.getColor(this@CaptureActivity, R.color.bx_text_muted))
+                textSize = 13f
+            })
+            return
+        }
+        val pad = (10 * resources.displayMetrics.density).toInt()
+        val gap = (6 * resources.displayMetrics.density).toInt()
+        for (s in currentSurfaces) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(pad, pad, pad, pad)
+                isClickable = true
+                background = ContextCompat.getDrawable(this@CaptureActivity, R.drawable.bx_bar_bg)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = gap }
+                setOnClickListener { openSurface(s) }
+            }
+            row.addView(TextView(this).apply {
+                text = s.url
+                setTextColor(ContextCompat.getColor(this@CaptureActivity, R.color.bx_text))
+                textSize = 13f
+                maxLines = 2
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            row.addView(TextView(this).apply {
+                text = s.signup.ifBlank { "?" }
+                textSize = 11f
+                setPadding(pad, pad / 2, pad, pad / 2)
+                setTextColor(ContextCompat.getColor(this@CaptureActivity, badgeColor(s.signup)))
+            })
+            surfaceList.addView(row)
+        }
+    }
+
+    private fun badgeColor(signup: String): Int = when (signup) {
+        "easy" -> R.color.bx_ready
+        "spa" -> R.color.bx_accent
+        "gated" -> R.color.bx_warn
+        "captcha" -> R.color.bx_danger
+        "phone" -> R.color.bx_danger
+        else -> R.color.bx_text_muted
     }
 
     // Role options for the Nueva-cuenta dropdown. The value sent as `note` is the
@@ -1190,23 +1362,39 @@ class CaptureActivity : AppCompatActivity() {
         return if (pos in programIds.indices) programIds[pos] else ""
     }
 
-    // Known federated-SSO login hosts: no password form to capture here, so flag the
-    // program (device-only) and it drops from "Worth login".
+    // Known federated-SSO login hosts: an internal SSO (Google/Azure/Okta/...) is not
+    // a customer signup, so the SURFACE that bounced here gets flagged server-side and
+    // drops out — the program stays (it may have other capturable surfaces).
     private val ssoHosts = listOf(
         "accounts.google.com", "login.microsoftonline.com", "login.microsoft.com",
         "login.live.com", "login.okta.com", "signin.aws.amazon.com", "github.com/login",
     )
 
+    // maybeFlagSso: when the WebView lands on a federated-SSO host while a surface is
+    // open, flag THAT surface server-side (once per surface) so it disappears from the
+    // program, keeping the program selected and visible. Never flags the whole program.
     private fun maybeFlagSso(url: String) {
         val u = url.lowercase()
         if (ssoHosts.none { u.contains(it) }) return
+        val surfaceUrl = currentSurfaceUrl ?: return
         val pid = selectedProgramId()
-        if (pid.isEmpty() || pid in ssoPrograms) return
-        ssoPrograms.add(pid)
-        getPreferences(MODE_PRIVATE).edit().putStringSet("sso_programs", HashSet(ssoPrograms)).apply()
-        runOnUiThread {
-            done("Login SSO federado — este programa no sirve para capturar; lo saqué de 'Worth login'.")
-            if (filterKey == "Worth login") applyFilter()
+        if (pid.isEmpty() || surfaceUrl in flaggedSurfaces) return
+        flaggedSurfaces.add(surfaceUrl) // guard against the SSO redirect chain re-firing
+        thread {
+            try {
+                val body = JSONObject().put("url", surfaceUrl).put("reason", "sso").toString()
+                BountexApi.apiPost(this, "/api/companies/$pid/surfaces/flag", body)
+                runOnUiThread {
+                    // We left this surface for a federated SSO: drop it, keep the program.
+                    currentSurfaces = currentSurfaces.filterNot { it.url == surfaceUrl }
+                    currentSurfaceUrl = null
+                    if (surfacePicker.visibility == View.VISIBLE) renderSurfaceList()
+                    done("Esta app es login SSO federado — la saqué de este programa.")
+                }
+            } catch (e: Exception) {
+                flaggedSurfaces.remove(surfaceUrl) // allow a retry on the next navigation
+                setStatus("No pude marcar la app como SSO: ${e.message}")
+            }
         }
     }
 
