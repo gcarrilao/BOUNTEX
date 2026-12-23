@@ -5,8 +5,10 @@
     android:orientation="vertical"
     android:padding="8dp">
 
-    <!-- Compact always-visible bar: toggle the pickers, type/go a URL. -->
+    <!-- Compact always-visible bar: toggle the pickers, type/go a URL, go fullscreen. -->
     <LinearLayout
+        android:id="@+id/topBar"
+        style="@style/BxBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal">
@@ -39,6 +41,17 @@
             android:paddingStart="10dp"
             android:paddingEnd="10dp"
             android:text="Ir" />
+
+        <Button
+            android:id="@+id/fullscreenBtn"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:textSize="18sp"
+            android:text="⛶" />
     </LinearLayout>
 
     <!-- Browser area: the WebView fills it; the pickers float ON TOP (toggled by ⚙),
@@ -102,12 +115,29 @@
                     android:layout_height="wrap_content" />
             </LinearLayout>
         </ScrollView>
+
+        <!-- Floating "exit fullscreen" control: the only chrome visible while the
+             WebView owns the whole screen. -->
+        <Button
+            android:id="@+id/exitFullscreenBtn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|end"
+            android:layout_margin="16dp"
+            android:elevation="8dp"
+            android:minWidth="0dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:text="⛶ Salir"
+            android:visibility="gone" />
     </FrameLayout>
 
     <!-- Autofill: inject the selected account's email / password into the focused
          field of the login form in the WebView. ▾ picks an email variant; the pass
          ▾ regenerates or sets the generation policy. -->
     <LinearLayout
+        android:id="@+id/autofillBar"
+        style="@style/BxBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal">
@@ -168,11 +198,13 @@
         android:text=""
         android:textSize="11sp" />
 
-    <!-- Capture + status in one compact row at the bottom. ▶ sends the session. -->
+    <!-- Capture + status in one compact row at the bottom. ▶ sends the session;
+         it turns green (F4) when a logged-in session is detected. -->
     <LinearLayout
+        android:id="@+id/captureRow"
+        style="@style/BxBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <TextView
@@ -181,6 +213,8 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:maxLines="2"
+            android:paddingStart="8dp"
+            android:textColor="@color/bx_text_muted"
             android:textIsSelectable="true"
             android:textSize="12sp" />
 
@@ -190,9 +224,10 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:minWidth="0dp"
-            android:paddingStart="14dp"
-            android:paddingEnd="14dp"
-            android:textSize="20sp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:textColor="@color/bx_text"
+            android:textSize="22sp"
             android:text="▶" />
     </LinearLayout>
 </LinearLayout>

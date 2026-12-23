@@ -11,7 +11,7 @@
         android:label="BOUNTEX Capture"
         android:supportsRtl="true"
         android:usesCleartextTraffic="false"
-        android:theme="@style/Theme.Material3.DayNight.NoActionBar">
+        android:theme="@style/Theme.Bountex">
 
         <activity
             android:name=".MainActivity"
@@ -30,7 +30,8 @@
         <activity
             android:name=".CaptureActivity"
             android:exported="false"
-            android:label="Capturar cuenta" />
+            android:label="Capturar cuenta"
+            android:windowSoftInputMode="adjustResize" />
 
         <service
             android:name=".RelayService"

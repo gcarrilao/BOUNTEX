@@ -19,6 +19,8 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.concurrent.thread
@@ -42,8 +44,14 @@ class CaptureActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private lateinit var captureBtn: Button
     private lateinit var fieldHint: TextView
+    private lateinit var topBar: View
+    private lateinit var autofillBar: View
+    private lateinit var captureRow: View
+    private lateinit var exitFullscreenBtn: Button
     // Neutral colour of the ▶ button, captured at onCreate to restore it (F4).
     private var defaultBtnColor = 0
+    // Fullscreen: hide the system bars + all app chrome, leaving only the WebView.
+    private var fullscreen = false
 
     private var programIds = listOf<String>()
     private var accountIds = listOf<Long>()
@@ -98,6 +106,10 @@ class CaptureActivity : AppCompatActivity() {
         status = findViewById(R.id.captureStatus)
         captureBtn = findViewById(R.id.captureBtn)
         fieldHint = findViewById(R.id.fieldHint)
+        topBar = findViewById(R.id.topBar)
+        autofillBar = findViewById(R.id.autofillBar)
+        captureRow = findViewById(R.id.captureRow)
+        exitFullscreenBtn = findViewById(R.id.exitFullscreenBtn)
         defaultBtnColor = captureBtn.currentTextColor
 
         // Restore the last filter + the SSO-flagged programs from the device.
@@ -108,6 +120,14 @@ class CaptureActivity : AppCompatActivity() {
 
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
+        // Render pages at a sane mobile width and let them scroll/zoom, so desktop-ish
+        // or oversized login pages don't get stuck (no visible zoom buttons).
+        web.settings.useWideViewPort = true
+        web.settings.loadWithOverviewMode = true
+        web.settings.setSupportZoom(true)
+        web.settings.builtInZoomControls = true
+        web.settings.displayZoomControls = false
+        web.isScrollbarFadingEnabled = true
         web.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 if (!url.isNullOrBlank() && url.startsWith("http")) {
@@ -129,6 +149,8 @@ class CaptureActivity : AppCompatActivity() {
         findViewById<Button>(R.id.configToggle).setOnClickListener {
             configPanel.visibility = if (configPanel.visibility == View.GONE) View.VISIBLE else View.GONE
         }
+        findViewById<Button>(R.id.fullscreenBtn).setOnClickListener { setFullscreen(true) }
+        exitFullscreenBtn.setOnClickListener { setFullscreen(false) }
         findViewById<Button>(R.id.fillEmailBtn).apply {
             setOnClickListener { smartFill("email") }          // smart: fills the field actually present (F5)
             setOnLongClickListener { editEmailConfig(); true }  // long-press edits the email bases
@@ -290,6 +312,34 @@ class CaptureActivity : AppCompatActivity() {
     private fun done(s: String) = runOnUiThread {
         status.text = s
         Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+    }
+
+    // setFullscreen hides (or restores) the system bars + every app chrome bar, so
+    // the WebView owns the whole screen for navigating and scrolling. A floating
+    // "⛶ Salir" button is the only control left while fullscreen (back exits too).
+    private fun setFullscreen(on: Boolean) {
+        fullscreen = on
+        val controller = WindowInsetsControllerCompat(window, web)
+        if (on) {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+        val chrome = if (on) View.GONE else View.VISIBLE
+        topBar.visibility = chrome
+        autofillBar.visibility = chrome
+        captureRow.visibility = chrome
+        fieldHint.visibility = chrome
+        if (on) configPanel.visibility = View.GONE
+        exitFullscreenBtn.visibility = if (on) View.VISIBLE else View.GONE
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (fullscreen) { setFullscreen(false); return }
+        super.onBackPressed()
     }
 
     private fun loadPrograms() {

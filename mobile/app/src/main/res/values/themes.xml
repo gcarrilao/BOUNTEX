@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- App theme: a consistent dark Material3 look with the BOUNTEX green accent.
+         Dark on purpose — a capture console reads sharper dark, and the target page
+         inside the WebView keeps its own colours. -->
+    <style name="Theme.Bountex" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/bx_accent</item>
+        <item name="colorOnPrimary">@color/bx_on_accent</item>
+        <item name="colorPrimaryContainer">@color/bx_accent_container</item>
+        <item name="colorOnPrimaryContainer">@color/bx_accent</item>
+
+        <item name="colorSecondary">@color/bx_accent</item>
+        <item name="colorOnSecondary">@color/bx_on_accent</item>
+        <item name="colorSecondaryContainer">@color/bx_accent_container</item>
+        <item name="colorOnSecondaryContainer">@color/bx_accent</item>
+
+        <item name="android:colorBackground">@color/bx_bg</item>
+        <item name="colorSurface">@color/bx_surface</item>
+        <item name="colorOnSurface">@color/bx_text</item>
+        <item name="colorSurfaceVariant">@color/bx_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/bx_text_muted</item>
+        <item name="colorOutline">@color/bx_outline</item>
+
+        <item name="android:statusBarColor">@color/bx_bg</item>
+        <item name="android:navigationBarColor">@color/bx_bg</item>
+    </style>
+
+    <!-- A grouped bar surface: rounded, slightly raised, for the top and bottom
+         action rows so they read as panels instead of loose buttons. -->
+    <style name="BxBar">
+        <item name="android:background">@drawable/bx_bar_bg</item>
+        <item name="android:padding">4dp</item>
+        <item name="android:layout_marginTop">4dp</item>
+        <item name="android:gravity">center_vertical</item>
+    </style>
+</resources>

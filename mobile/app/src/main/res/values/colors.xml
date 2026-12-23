@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- BOUNTEX Capture palette: a sharp dark console with a green accent. -->
+    <color name="bx_bg">#0D1117</color>
+    <color name="bx_surface">#161B22</color>
+    <color name="bx_surface_variant">#202833</color>
+    <color name="bx_outline">#30363D</color>
+
+    <color name="bx_accent">#2BD576</color>
+    <color name="bx_accent_container">#123524</color>
+    <color name="bx_on_accent">#04140B</color>
+
+    <color name="bx_text">#E6EDF3</color>
+    <color name="bx_text_muted">#9FB0C0</color>
+
+    <color name="bx_ready">#3DDC84</color>
+    <color name="bx_warn">#F0B429</color>
+    <color name="bx_danger">#FF6B6B</color>
+</resources>
