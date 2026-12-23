@@ -64,6 +64,10 @@ type Server struct {
 	// phone; nil until New sets it. Its websocket route is wired in Handler.
 	phoneRelay *phoneRelay
 
+	// captureReg is the WebView-capture session/task registry (capture.go); nil
+	// until New sets it. Its routes are wired in Handler, behind requireAuth.
+	captureReg *captureRegistry
+
 	// mcpAPIHandler is the authenticated /api handler that MCP tool calls are
 	// replayed into (set in Handler; see mcp.go).
 	mcpAPIHandler http.Handler
@@ -389,6 +393,10 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	// The SOCKS listener (dialed by task egress proxies) starts only when
 	// ARTEX_RELAY_SOCKS names a bind address; the websocket route is always wired.
 	s.phoneRelay = startPhoneRelay(s.ctx, strings.TrimSpace(os.Getenv("ARTEX_RELAY_SOCKS")))
+	// WebView capture: session/task registry + idle reaper (capture.go). The
+	// routes are wired in Handler, behind requireAuth.
+	s.captureReg = newCaptureRegistry(s)
+	go s.captureReg.reapLoop(s.ctx)
 	s.initTaskArchiveStore()
 	// Headers a task's program requires go on every recorded in-scope request.
 	if tr := s.m.Traffic(); tr != nil {
@@ -871,6 +879,12 @@ func (s *Server) Handler() http.Handler {
 	if s.phoneRelay != nil {
 		mux.HandleFunc("GET /api/relay/phone", s.phoneRelay.handlePhoneWS)
 	}
+	// WebView capture (capture.go): CA fetch, session lifecycle, and the byte-pipe
+	// tunnel WS. All behind requireAuth (so behind nginx mTLS + OAuth).
+	mux.HandleFunc("GET /api/capture/ca", s.captureCA)
+	mux.HandleFunc("POST /api/capture/session", s.captureCreateSession)
+	mux.HandleFunc("DELETE /api/capture/session/{id}", s.captureDeleteSession)
+	mux.HandleFunc("GET /api/capture/tunnel", s.captureTunnel)
 
 	// Auth routes — exempt from JWT check (handled in requireAuth)
 	mux.HandleFunc("GET /api/auth/status", s.authStatus)
