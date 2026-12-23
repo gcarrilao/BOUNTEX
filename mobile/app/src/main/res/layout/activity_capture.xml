@@ -41,55 +41,72 @@
             android:text="Ir" />
     </LinearLayout>
 
-    <!-- Collapsible pickers: hidden once you pick a target, so the WebView grows. -->
-    <LinearLayout
-        android:id="@+id/configPanel"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical">
-
-        <Spinner
-            android:id="@+id/filterSpinner"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
-
-        <Spinner
-            android:id="@+id/programSpinner"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <Spinner
-                android:id="@+id/accountSpinner"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1" />
-
-            <Button
-                android:id="@+id/newAccountBtn"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Nueva" />
-        </LinearLayout>
-
-        <Spinner
-            android:id="@+id/targetSpinner"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
-    </LinearLayout>
-
-    <WebView
-        android:id="@+id/webview"
+    <!-- Browser area: the WebView fills it; the pickers float ON TOP (toggled by ⚙),
+         so navigating gets the whole screen and the config never steals space. -->
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1" />
+        android:layout_weight="1">
+
+        <WebView
+            android:id="@+id/webview"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <!-- Overlay pickers: scrollable, opaque, elevated above the page. -->
+        <ScrollView
+            android:id="@+id/configPanel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top"
+            android:background="?android:attr/colorBackground"
+            android:elevation="12dp"
+            android:padding="8dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <Spinner
+                    android:id="@+id/filterSpinner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+
+                <Spinner
+                    android:id="@+id/programSpinner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <Spinner
+                        android:id="@+id/accountSpinner"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1" />
+
+                    <Button
+                        android:id="@+id/newAccountBtn"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Nueva" />
+                </LinearLayout>
+
+                <Spinner
+                    android:id="@+id/targetSpinner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+        </ScrollView>
+    </FrameLayout>
 
     <!-- Autofill: inject the selected account's email / password into the focused
-         field of the login form in the WebView. ▾ picks an email variant. -->
+         field of the login form in the WebView. ▾ picks an email variant; the pass
+         ▾ regenerates or sets the generation policy. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -109,8 +126,8 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:minWidth="0dp"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
             android:text="▾" />
 
         <Button
@@ -120,9 +137,19 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="🔑 Pass" />
+
+        <Button
+            android:id="@+id/fillPassMenuBtn"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="▾" />
     </LinearLayout>
 
-    <!-- Capture + status in one compact row at the bottom. -->
+    <!-- Capture + status in one compact row at the bottom. ▶ sends the session. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -140,8 +167,13 @@
 
         <Button
             android:id="@+id/captureBtn"
+            style="?android:attr/buttonBarButtonStyle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Capturar → BOUNTEX" />
+            android:minWidth="0dp"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:textSize="20sp"
+            android:text="▶" />
     </LinearLayout>
 </LinearLayout>

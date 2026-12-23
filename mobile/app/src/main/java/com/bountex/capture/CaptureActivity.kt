@@ -9,6 +9,7 @@ import android.webkit.WebViewClient
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.PopupMenu
@@ -30,7 +31,7 @@ import kotlin.concurrent.thread
  */
 class CaptureActivity : AppCompatActivity() {
 
-    private lateinit var configPanel: LinearLayout
+    private lateinit var configPanel: View
     private lateinit var filterSpinner: Spinner
     private lateinit var programSpinner: Spinner
     private lateinit var accountSpinner: Spinner
@@ -42,7 +43,16 @@ class CaptureActivity : AppCompatActivity() {
     private var programIds = listOf<String>()
     private var accountIds = listOf<Long>()
     private var accountUsernames = listOf<String>()
+    private var accountDomains = listOf<String>()
+    private var accountHasPass = listOf<Boolean>()
     private var targetUrls = listOf<String>()
+
+    // Programs whose login is federated SSO (Google/Azure): flagged on the device
+    // when the WebView lands on an SSO host, then dropped from "Worth login".
+    private var ssoPrograms = mutableSetOf<String>()
+    // Restore the last page across launches: (programId, url) to reopen once loaded.
+    private var pendingRestore: Pair<String, String>? = null
+    private var restored = false
 
     // Full program list + their labels (from /api/companies), filtered into the
     // program spinner by the chosen filter so the picker isn't a wall of apps.
@@ -73,9 +83,21 @@ class CaptureActivity : AppCompatActivity() {
         web = findViewById(R.id.webview)
         status = findViewById(R.id.captureStatus)
 
+        // Restore the last filter + the SSO-flagged programs from the device.
+        val prefs = getPreferences(MODE_PRIVATE)
+        filterKey = prefs.getString("last_filter", filterKey) ?: filterKey
+        ssoPrograms = prefs.getStringSet("sso_programs", emptySet())!!.toMutableSet()
+
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
-        web.webViewClient = WebViewClient()
+        web.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                if (!url.isNullOrBlank() && url.startsWith("http")) {
+                    getPreferences(MODE_PRIVATE).edit().putString("last_url", url).apply()
+                    maybeFlagSso(url)
+                }
+            }
+        }
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
 
@@ -91,10 +113,12 @@ class CaptureActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.fillEmailMenuBtn).setOnClickListener { showEmailMenu(it) }
         findViewById<Button>(R.id.fillPassBtn).setOnClickListener { fillPassword() }
+        findViewById<Button>(R.id.fillPassMenuBtn).setOnClickListener { showPassMenu(it) }
 
         programSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
                 if (pos in programIds.indices) {
+                    getPreferences(MODE_PRIVATE).edit().putString("last_program_id", programIds[pos]).apply()
                     loadAccounts(programIds[pos])
                     loadTargets(programIds[pos])
                 }
@@ -105,8 +129,17 @@ class CaptureActivity : AppCompatActivity() {
         targetSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
                 if (pos in targetUrls.indices) {
-                    urlInput.setText(targetUrls[pos])
-                    web.loadUrl(targetUrls[pos])
+                    // Restoring the last page: load the saved URL only when this is the
+                    // program it belongs to. While a restore is pending for ANOTHER
+                    // program (the spinner's position-0 auto-fire), skip — don't stomp it.
+                    val pr = pendingRestore
+                    val url = when {
+                        pr == null -> targetUrls[pos]
+                        pr.first == selectedProgramId() -> { pendingRestore = null; pr.second }
+                        else -> return
+                    }
+                    urlInput.setText(url)
+                    web.loadUrl(url)
                     // collapse the pickers so the WebView gets the full screen
                     configPanel.visibility = View.GONE
                 }
@@ -122,11 +155,14 @@ class CaptureActivity : AppCompatActivity() {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
                 if (pos in filters.indices && filters[pos] != filterKey) {
                     filterKey = filters[pos]
+                    getPreferences(MODE_PRIVATE).edit().putString("last_filter", filterKey).apply()
                     applyFilter()
                 }
             }
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
+        // Reflect the restored filter in the spinner (no-op applyFilter: guard matches).
+        filters.indexOf(filterKey).takeIf { it >= 0 }?.let { filterSpinner.setSelection(it) }
 
         loadPrograms()
     }
@@ -167,6 +203,8 @@ class CaptureActivity : AppCompatActivity() {
         for (i in allProgramIds.indices) {
             val pid = allProgramIds[i]
             val labels = labelsById[pid] ?: emptyList()
+            // Flagged-SSO programs drop out of "Worth login" (no login to capture).
+            if (filterKey == "Worth login" && pid in ssoPrograms) continue
             if (!keep(labels)) continue
             val tag = if (labels.isEmpty()) "" else "  [${labels.joinToString(",")}]"
             rows.add(Row(pid, "${allProgramNames[i]}$tag", scoreOf(labels)))
@@ -181,6 +219,18 @@ class CaptureActivity : AppCompatActivity() {
                 if (names.isEmpty()) listOf("(ningún programa con este filtro)") else names
             )
             status.text = "${ids.size} programa(s) · filtro: $filterKey. Elegí uno, logueate y Capturar."
+            // Once, on first load: reopen the last program + page the operator was on.
+            if (!restored) {
+                restored = true
+                val savedPid = getPreferences(MODE_PRIVATE).getString("last_program_id", "") ?: ""
+                val idx = ids.indexOf(savedPid)
+                if (idx >= 0) {
+                    val savedUrl = getPreferences(MODE_PRIVATE).getString("last_url", "") ?: ""
+                    if (savedUrl.startsWith("http")) pendingRestore = savedPid to savedUrl
+                    // idx 0 is already the spinner's selection — its auto-fire loads it.
+                    if (idx > 0) programSpinner.setSelection(idx)
+                }
+            }
         }
     }
 
@@ -236,16 +286,23 @@ class CaptureActivity : AppCompatActivity() {
                 val labels = ArrayList<String>()
                 val ids = ArrayList<Long>()
                 val usernames = ArrayList<String>()
+                val domains = ArrayList<String>()
+                val hasPass = ArrayList<Boolean>()
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
                     ids.add(o.getLong("id"))
                     usernames.add(o.optString("username"))
+                    domains.add(o.optString("domain"))
+                    hasPass.add(o.optString("password").isNotEmpty()) // masked prefix = one is stored
                     val sess = if (o.has("identity")) " ·✓sesión" else ""
-                    labels.add("${o.optString("username", "cuenta ${o.getLong("id")}")}$sess")
+                    val key = if (o.optString("password").isNotEmpty()) " ·🔑" else ""
+                    labels.add("${o.optString("username", "cuenta ${o.getLong("id")}")}$sess$key")
                 }
                 runOnUiThread {
                     accountIds = ids
                     accountUsernames = usernames
+                    accountDomains = domains
+                    accountHasPass = hasPass
                     accountSpinner.adapter = ArrayAdapter(
                         this, android.R.layout.simple_spinner_dropdown_item,
                         if (labels.isEmpty()) listOf("(sin cuentas — creá una)") else labels
@@ -517,23 +574,150 @@ class CaptureActivity : AppCompatActivity() {
         injectValue(email, "Email")
     }
 
+    // fillPassword is get-or-create: if the account already has a stored password it
+    // fetches and injects it; if it has none, it generates one per the policy, saves
+    // it (upsert), injects it, and refreshes the list. One button, always useful.
     private fun fillPassword() {
         val pPos = programSpinner.selectedItemPosition
         val aPos = accountSpinner.selectedItemPosition
         if (pPos !in programIds.indices) { done("Elegí un programa."); return }
-        if (aPos !in accountIds.indices) { done("Elegí una cuenta."); return }
+        if (aPos !in accountIds.indices) { done("Elegí (o creá) una cuenta."); return }
+        if (accountHasPass.getOrElse(aPos) { false }) {
+            val pid = programIds[pPos]
+            val cid = accountIds[aPos]
+            setStatus("Trayendo password ...")
+            thread {
+                try {
+                    val j = JSONObject(BountexApi.apiGet(this, "/api/programs/$pid/credentials/$cid/password"))
+                    val pw = j.optString("password")
+                    if (pw.isEmpty()) { generateAndSave(pPos, aPos); return@thread }
+                    runOnUiThread { injectValue(pw, "Password") }
+                } catch (e: Exception) {
+                    done("No pude traer la password: ${e.message}")
+                }
+            }
+        } else {
+            generateAndSave(pPos, aPos)
+        }
+    }
+
+    // generateAndSave makes a fresh password per the policy, upserts it onto the
+    // account (same domain+username → updates the row), injects it, and refreshes.
+    private fun generateAndSave(pPos: Int, aPos: Int) {
         val pid = programIds[pPos]
-        val cid = accountIds[aPos]
-        setStatus("Trayendo password ...")
+        val user = accountUsernames.getOrElse(aPos) { "" }
+        val domain = accountDomains.getOrElse(aPos) { "" }.ifEmpty { programDomain() }
+        if (user.isEmpty() || domain.isEmpty()) { done("Falta usuario o dominio de la cuenta."); return }
+        val pw = generatePassword()
+        setStatus("Generando y guardando password ...")
         thread {
             try {
-                val j = JSONObject(BountexApi.apiGet(this, "/api/programs/$pid/credentials/$cid/password"))
-                val pw = j.optString("password")
-                if (pw.isEmpty()) { done("Esa cuenta no tiene password guardada."); return@thread }
-                runOnUiThread { injectValue(pw, "Password") }
+                val body = JSONObject()
+                    .put("domain", domain).put("username", user)
+                    .put("password", pw).put("note", "") // empty note keeps the existing one
+                    .toString()
+                BountexApi.apiPost(this, "/api/programs/$pid/credentials", body)
+                runOnUiThread { injectValue(pw, "Password generada") }
+                loadAccounts(pid, user) // refresh (now has 🔑), keep it selected
             } catch (e: Exception) {
-                done("No pude traer la password: ${e.message}")
+                done("No pude guardar la password: ${e.message}")
             }
+        }
+    }
+
+    private fun showPassMenu(anchor: View) {
+        val menu = PopupMenu(this, anchor)
+        menu.menu.add(0, 0, 0, "generar nueva")
+        menu.menu.add(0, 1, 1, "configurar política…")
+        menu.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                0 -> {
+                    val pPos = programSpinner.selectedItemPosition
+                    val aPos = accountSpinner.selectedItemPosition
+                    if (pPos !in programIds.indices || aPos !in accountIds.indices) done("Elegí una cuenta.")
+                    else generateAndSave(pPos, aPos)
+                }
+                1 -> editPassPolicy()
+            }
+            true
+        }
+        menu.show()
+    }
+
+    // Password policy (device-only): length + whether to include symbols, for sites
+    // that cap the length or reject special characters.
+    private fun passLength(): Int = getPreferences(MODE_PRIVATE).getInt("pass_len", 20)
+    private fun passSymbols(): Boolean = getPreferences(MODE_PRIVATE).getBoolean("pass_symbols", true)
+
+    private fun editPassPolicy() {
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val lenIn = EditText(this).apply {
+            setText(passLength().toString()); hint = "longitud (8–64)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
+        val symCb = CheckBox(this).apply { text = "incluir símbolos (!@#\$%…)"; isChecked = passSymbols() }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(lenIn); addView(symCb)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Política de password")
+            .setMessage("Para generar la password de las cuentas. Algunos sitios limitan la longitud o rechazan símbolos.")
+            .setView(box)
+            .setPositiveButton("Guardar") { _, _ ->
+                val len = (lenIn.text.toString().toIntOrNull() ?: 20).coerceIn(8, 64)
+                getPreferences(MODE_PRIVATE).edit()
+                    .putInt("pass_len", len)
+                    .putBoolean("pass_symbols", symCb.isChecked)
+                    .apply()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    // generatePassword: a strong random password with at least one of each required
+    // class; ambiguous characters (0/O, 1/l/I) are left out. Symbols are optional.
+    private fun generatePassword(): String {
+        val lower = "abcdefghijkmnpqrstuvwxyz"
+        val upper = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+        val digit = "23456789"
+        val sym = "!@#\$%*-_?"
+        val rnd = java.security.SecureRandom()
+        val useSym = passSymbols()
+        val all = lower + upper + digit + (if (useSym) sym else "")
+        val len = passLength().coerceIn(8, 64)
+        val out = StringBuilder()
+        out.append(lower[rnd.nextInt(lower.length)])
+        out.append(upper[rnd.nextInt(upper.length)])
+        out.append(digit[rnd.nextInt(digit.length)])
+        if (useSym) out.append(sym[rnd.nextInt(sym.length)])
+        while (out.length < len) out.append(all[rnd.nextInt(all.length)])
+        return out.toList().shuffled(rnd).joinToString("")
+    }
+
+    private fun selectedProgramId(): String {
+        val pos = programSpinner.selectedItemPosition
+        return if (pos in programIds.indices) programIds[pos] else ""
+    }
+
+    // Known federated-SSO login hosts: no password form to capture here, so flag the
+    // program (device-only) and it drops from "Worth login".
+    private val ssoHosts = listOf(
+        "accounts.google.com", "login.microsoftonline.com", "login.microsoft.com",
+        "login.live.com", "login.okta.com", "signin.aws.amazon.com", "github.com/login",
+    )
+
+    private fun maybeFlagSso(url: String) {
+        val u = url.lowercase()
+        if (ssoHosts.none { u.contains(it) }) return
+        val pid = selectedProgramId()
+        if (pid.isEmpty() || pid in ssoPrograms) return
+        ssoPrograms.add(pid)
+        getPreferences(MODE_PRIVATE).edit().putStringSet("sso_programs", HashSet(ssoPrograms)).apply()
+        runOnUiThread {
+            done("Login SSO federado — este programa no sirve para capturar; lo saqué de 'Worth login'.")
+            if (filterKey == "Worth login") applyFilter()
         }
     }
 
