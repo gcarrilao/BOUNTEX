@@ -147,7 +147,26 @@
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
             android:text="▾" />
+
+        <!-- 🧹 cleans the login page: ticks remember-me + closes the cookie banner. -->
+        <Button
+            android:id="@+id/cleanBtn"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="🧹" />
     </LinearLayout>
+
+    <!-- F5: what the app sees in the current form (campo: email/password/ninguno). -->
+    <TextView
+        android:id="@+id/fieldHint"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text=""
+        android:textSize="11sp" />
 
     <!-- Capture + status in one compact row at the bottom. ▶ sends the session. -->
     <LinearLayout

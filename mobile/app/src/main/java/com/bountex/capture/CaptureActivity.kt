@@ -18,6 +18,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.concurrent.thread
@@ -39,13 +40,26 @@ class CaptureActivity : AppCompatActivity() {
     private lateinit var urlInput: EditText
     private lateinit var web: WebView
     private lateinit var status: TextView
+    private lateinit var captureBtn: Button
+    private lateinit var fieldHint: TextView
+    // Neutral colour of the ▶ button, captured at onCreate to restore it (F4).
+    private var defaultBtnColor = 0
 
     private var programIds = listOf<String>()
     private var accountIds = listOf<Long>()
     private var accountUsernames = listOf<String>()
     private var accountDomains = listOf<String>()
     private var accountHasPass = listOf<Boolean>()
+    // Role (note) per account and a freshness state for its recorded session:
+    // "" | "fresh" | "soon" | "expired" (F1/F6).
+    private var accountNotes = listOf<String>()
+    private var accountSession = listOf<String>()
     private var targetUrls = listOf<String>()
+
+    // Avoid re-toasting "ya hay sesión" for the same account on every reselect (F6).
+    private var freshToastedCid = -1L
+    // Run the login-cleaner on every page load (F8); device-only, default off.
+    private var autoClean = false
 
     // Programs whose login is federated SSO (Google/Azure): flagged on the device
     // when the WebView lands on an SSO host, then dropped from "Worth login".
@@ -82,11 +96,15 @@ class CaptureActivity : AppCompatActivity() {
         urlInput = findViewById(R.id.urlInput)
         web = findViewById(R.id.webview)
         status = findViewById(R.id.captureStatus)
+        captureBtn = findViewById(R.id.captureBtn)
+        fieldHint = findViewById(R.id.fieldHint)
+        defaultBtnColor = captureBtn.currentTextColor
 
         // Restore the last filter + the SSO-flagged programs from the device.
         val prefs = getPreferences(MODE_PRIVATE)
         filterKey = prefs.getString("last_filter", filterKey) ?: filterKey
         ssoPrograms = prefs.getStringSet("sso_programs", emptySet())!!.toMutableSet()
+        autoClean = prefs.getBoolean("auto_clean", false)
 
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
@@ -96,6 +114,10 @@ class CaptureActivity : AppCompatActivity() {
                     getPreferences(MODE_PRIVATE).edit().putString("last_url", url).apply()
                     maybeFlagSso(url)
                 }
+            }
+            override fun onPageFinished(view: WebView?, url: String?) {
+                refreshReadyState(url)          // F4: arm/disarm the ▶ + login chip
+                if (autoClean) runCleanLogin(false) // F8: silent one-shot cleaner
             }
         }
         CookieManager.getInstance().setAcceptCookie(true)
@@ -108,12 +130,21 @@ class CaptureActivity : AppCompatActivity() {
             configPanel.visibility = if (configPanel.visibility == View.GONE) View.VISIBLE else View.GONE
         }
         findViewById<Button>(R.id.fillEmailBtn).apply {
-            setOnClickListener { fillEmail(selectedAccountEmail()) } // default: the account's login
-            setOnLongClickListener { editEmailConfig(); true }       // long-press edits the email bases
+            setOnClickListener { smartFill("email") }          // smart: fills the field actually present (F5)
+            setOnLongClickListener { editEmailConfig(); true }  // long-press edits the email bases
         }
         findViewById<Button>(R.id.fillEmailMenuBtn).setOnClickListener { showEmailMenu(it) }
-        findViewById<Button>(R.id.fillPassBtn).setOnClickListener { fillPassword() }
+        findViewById<Button>(R.id.fillPassBtn).setOnClickListener { smartFill("password") }
         findViewById<Button>(R.id.fillPassMenuBtn).setOnClickListener { showPassMenu(it) }
+        findViewById<Button>(R.id.cleanBtn).apply {
+            setOnClickListener { runCleanLogin(true) }           // F8: tick remember-me + close banner
+            setOnLongClickListener {                              // long-press toggles auto-clean on load
+                autoClean = !autoClean
+                getPreferences(MODE_PRIVATE).edit().putBoolean("auto_clean", autoClean).apply()
+                done(if (autoClean) "Auto-limpiar al cargar: ON" else "Auto-limpiar al cargar: OFF")
+                true
+            }
+        }
 
         programSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
@@ -121,6 +152,27 @@ class CaptureActivity : AppCompatActivity() {
                     getPreferences(MODE_PRIVATE).edit().putString("last_program_id", programIds[pos]).apply()
                     loadAccounts(programIds[pos])
                     loadTargets(programIds[pos])
+                }
+            }
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+
+        accountSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                // F6: if the selected account already has a live, non-expiring session,
+                // say so (no need to re-login) — once per account.
+                if (accountSession.getOrElse(pos) { "" } == "fresh") {
+                    status.text = "● sesión capturada vigente"
+                    captureBtn.setTextColor(ContextCompat.getColor(this@CaptureActivity, android.R.color.holo_green_dark))
+                    val cid = accountIds.getOrElse(pos) { -1L }
+                    if (cid != freshToastedCid) {
+                        freshToastedCid = cid
+                        Toast.makeText(
+                            this@CaptureActivity,
+                            "Ya hay sesión — no hace falta re-loguear salvo que quieras refrescarla.",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
                 }
             }
             override fun onNothingSelected(p: AdapterView<*>?) {}
@@ -278,6 +330,37 @@ class CaptureActivity : AppCompatActivity() {
         }
     }
 
+    // sessionToken turns the account's recorded identity into a label token + a
+    // state code: fresh (live, >24h or no expiry) / soon (<24h) / expired. No
+    // identity → empty (unchanged behaviour). Any parse failure degrades to ✓.
+    private fun sessionToken(identity: JSONObject?): Pair<String, String> {
+        if (identity == null) return "" to ""
+        val live = identity.optBoolean("live", false)
+        val exp = parseExpiryMillis(identity.optString("expires_at"))
+        val now = System.currentTimeMillis()
+        val dayMs = 24L * 60 * 60 * 1000
+        return when {
+            !live -> " ·⚠sesión vencida" to "expired"
+            exp != null && exp <= now -> " ·⚠sesión vencida" to "expired"
+            exp != null && exp - now < dayMs -> " ·⏳vence pronto" to "soon"
+            else -> " ·✓sesión" to "fresh" // live, and no expiry info or >24h out
+        }
+    }
+
+    // parseExpiryMillis parses an RFC3339 instant to epoch millis. minSdk 24 bars
+    // java.time, so use SimpleDateFormat on the first 19 chars as UTC; any failure
+    // (odd format, short string) → null, so the caller degrades gracefully.
+    private fun parseExpiryMillis(s: String?): Long? {
+        if (s.isNullOrBlank() || s.length < 19) return null
+        return try {
+            val fmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
+            fmt.timeZone = java.util.TimeZone.getTimeZone("UTC")
+            fmt.parse(s.substring(0, 19))?.time
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun loadAccounts(programId: String, selectUsername: String? = null) {
         thread {
             try {
@@ -288,21 +371,30 @@ class CaptureActivity : AppCompatActivity() {
                 val usernames = ArrayList<String>()
                 val domains = ArrayList<String>()
                 val hasPass = ArrayList<Boolean>()
+                val notes = ArrayList<String>()
+                val sessions = ArrayList<String>()
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
                     ids.add(o.getLong("id"))
                     usernames.add(o.optString("username"))
                     domains.add(o.optString("domain"))
                     hasPass.add(o.optString("password").isNotEmpty()) // masked prefix = one is stored
-                    val sess = if (o.has("identity")) " ·✓sesión" else ""
+                    val note = o.optString("note")
+                    notes.add(note)
+                    // F1 role badge + F6 freshness token, from fields already in the JSON.
+                    val roleBadge = if (note.isNotBlank()) " · $note" else ""
+                    val (sessToken, sessState) = sessionToken(o.optJSONObject("identity"))
+                    sessions.add(sessState)
                     val key = if (o.optString("password").isNotEmpty()) " ·🔑" else ""
-                    labels.add("${o.optString("username", "cuenta ${o.getLong("id")}")}$sess$key")
+                    labels.add("${o.optString("username", "cuenta ${o.getLong("id")}")}$roleBadge$sessToken$key")
                 }
                 runOnUiThread {
                     accountIds = ids
                     accountUsernames = usernames
                     accountDomains = domains
                     accountHasPass = hasPass
+                    accountNotes = notes
+                    accountSession = sessions
                     accountSpinner.adapter = ArrayAdapter(
                         this, android.R.layout.simple_spinner_dropdown_item,
                         if (labels.isEmpty()) listOf("(sin cuentas — creá una)") else labels
@@ -359,6 +451,16 @@ class CaptureActivity : AppCompatActivity() {
         web.loadUrl(u)
     }
 
+    // Role options for the Nueva-cuenta dropdown. The value sent as `note` is the
+    // label itself, except "(sin rol)" → "" and "otro…" → the custom text (F1).
+    private val roleLabels = listOf("(sin rol)", "attacker", "victim", "admin", "collaborator", "otro…")
+
+    private fun roleValueOf(label: String, custom: String): String = when (label) {
+        "(sin rol)" -> ""
+        "otro…" -> custom.trim()
+        else -> label
+    }
+
     private fun newAccount() {
         val pos = programSpinner.selectedItemPosition
         if (pos !in programIds.indices) { setStatus("Elegí un programa primero."); return }
@@ -371,19 +473,48 @@ class CaptureActivity : AppCompatActivity() {
         val domain = EditText(this).apply { hint = "dominio (ej. zapier.com)" }
         val user = EditText(this).apply { hint = "usuario / email" }
         val pass = EditText(this).apply { hint = "password" }
-        val note = EditText(this).apply { hint = "nota (ej. victim / attacker)" }
-        listOf(domain, user, pass, note).forEach { box.addView(it) }
+        // F1: typo-proof role dropdown (the note is load-bearing on the server).
+        val roleLabel = TextView(this).apply { text = "rol"; textSize = 12f }
+        val roleSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@CaptureActivity, android.R.layout.simple_spinner_dropdown_item, roleLabels,
+            )
+        }
+        val roleExplain = TextView(this).apply {
+            text = "El rol nombra la identidad de la sesión: attacker y victim se prueban entre sí."
+            textSize = 12f
+        }
+        val customNote = EditText(this).apply { hint = "nota personalizada"; visibility = View.GONE }
+        roleSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, position: Int, id: Long) {
+                customNote.visibility = if (roleLabels.getOrNull(position) == "otro…") View.VISIBLE else View.GONE
+            }
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+        listOf(domain, user, pass, roleLabel, roleSpinner, roleExplain, customNote).forEach { box.addView(it) }
+        // Pre-select from context: default to the role the program is missing.
+        val existingRoles = accountNotes.map { it.lowercase() }
+        val defaultLabel = when {
+            "attacker" !in existingRoles -> "attacker"
+            "victim" !in existingRoles -> "victim"
+            else -> "(sin rol)"
+        }
+        roleLabels.indexOf(defaultLabel).takeIf { it >= 0 }?.let { roleSpinner.setSelection(it) }
         AlertDialog.Builder(this)
             .setTitle("Nueva cuenta de prueba")
             .setView(box)
             .setPositiveButton("Crear") { _, _ ->
+                val roleValue = roleValueOf(
+                    roleLabels.getOrElse(roleSpinner.selectedItemPosition) { "(sin rol)" },
+                    customNote.text.toString(),
+                )
                 thread {
                     try {
                         val body = JSONObject()
                             .put("domain", domain.text.toString().trim())
                             .put("username", user.text.toString().trim())
                             .put("password", pass.text.toString())
-                            .put("note", note.text.toString().trim())
+                            .put("note", roleValue)
                             .toString()
                         BountexApi.apiPost(this, "/api/programs/$pid/credentials", body)
                         setStatus("Cuenta creada.")
@@ -517,12 +648,24 @@ class CaptureActivity : AppCompatActivity() {
     }
 
     private fun showEmailMenu(anchor: View) {
-        val variants = emailVariants()
+        val variants = ArrayList<EmailPick>()
+        // F3: leading "copiar email" — copies the selected account's login (or the
+        // first valid variant) without needing a focused field.
+        val base = emailVariants()
+        val copyEmail = selectedAccountEmail().ifBlank {
+            base.firstOrNull { it.value.contains("@") }?.value ?: ""
+        }
+        if (copyEmail.contains("@")) variants.add(EmailPick("copiar email", copyEmail, "copy"))
+        variants.addAll(base)
         val menu = PopupMenu(this, anchor)
         variants.forEachIndexed { i, p -> menu.menu.add(0, i, i, p.label) }
         menu.setOnMenuItemClickListener { item ->
             val p = variants[item.itemId]
-            if (p.role == "config") editEmailConfig() else useEmail(p.value, p.role)
+            when (p.role) {
+                "config" -> editEmailConfig()
+                "copy" -> { copyToClipboard("bountex-email", p.value); done("Email copiado: ${p.value}") }
+                else -> useEmail(p.value, p.role)
+            }
             true
         }
         menu.show()
@@ -571,77 +714,161 @@ class CaptureActivity : AppCompatActivity() {
 
     private fun fillEmail(email: String) {
         if (email.isBlank()) { done("Esa cuenta no tiene email."); return }
-        injectValue(email, "Email")
+        injectValue(email, "Email", "email")
     }
 
-    // fillPassword is get-or-create: if the account already has a stored password it
-    // fetches and injects it; if it has none, it generates one per the policy, saves
-    // it (upsert), injects it, and refreshes the list. One button, always useful.
+    // F2 — the throwaway test password is a program-wide singleton: one password,
+    // created once, reused across the program's role accounts, always copyable.
+    // Device-only (never the repo); the gated endpoint already returns such test
+    // passwords to the app by design. Never logged.
+    private fun progPassKey(pid: String) = "prog_pass_$pid"
+
+    private fun storedProgPass(pid: String): String =
+        getPreferences(MODE_PRIVATE).getString(progPassKey(pid), "") ?: ""
+
+    private fun saveProgPass(pid: String, pw: String) {
+        getPreferences(MODE_PRIVATE).edit().putString(progPassKey(pid), pw).apply()
+    }
+
+    // resolveProgramPassword is the get-or-create for the program-wide password:
+    //   1) device-stored prog_pass_<pid> → use it,
+    //   2) else the account already has one on the server → fetch + cache it,
+    //   3) else generate one, cache it (and, when saveOnGenerate, upsert onto this
+    //      account). onReady(pw, created) fires once resolved; created=true only in
+    //      case 3. Runs the blocking parts off the UI thread.
+    private fun resolveProgramPassword(
+        pPos: Int,
+        aPos: Int,
+        saveOnGenerate: Boolean = true,
+        onReady: (pw: String, created: Boolean) -> Unit,
+    ) {
+        val pid = programIds[pPos]
+        val stored = storedProgPass(pid)
+        if (stored.isNotEmpty()) { onReady(stored, false); return }
+        setStatus("Resolviendo password del programa ...")
+        thread {
+            try {
+                if (accountHasPass.getOrElse(aPos) { false }) {
+                    val cid = accountIds[aPos]
+                    val j = JSONObject(BountexApi.apiGet(this, "/api/programs/$pid/credentials/$cid/password"))
+                    val pw = j.optString("password")
+                    if (pw.isNotEmpty()) {
+                        saveProgPass(pid, pw)
+                        onReady(pw, false)
+                        return@thread
+                    }
+                }
+                val pw = generatePassword()
+                saveProgPass(pid, pw)
+                if (saveOnGenerate) upsertPasswordOnAccount(pid, aPos, pw)
+                onReady(pw, true)
+            } catch (e: Exception) {
+                done("No pude resolver la password: ${e.message}")
+            }
+        }
+    }
+
+    // upsertPasswordOnAccount stores pw on the selected account (same domain+username
+    // → updates the row) and refreshes the list. Blocking: call from a thread.
+    // Returns true on success.
+    private fun upsertPasswordOnAccount(pid: String, aPos: Int, pw: String): Boolean {
+        val user = accountUsernames.getOrElse(aPos) { "" }
+        val domain = accountDomains.getOrElse(aPos) { "" }.ifEmpty { programDomain() }
+        if (user.isEmpty() || domain.isEmpty()) { done("Falta usuario o dominio de la cuenta."); return false }
+        return try {
+            val body = JSONObject()
+                .put("domain", domain).put("username", user)
+                .put("password", pw).put("note", "") // empty note keeps the existing one
+                .toString()
+            BountexApi.apiPost(this, "/api/programs/$pid/credentials", body)
+            loadAccounts(pid, user) // refresh (now has 🔑), keep it selected
+            true
+        } catch (e: Exception) {
+            done("No pude guardar la password: ${e.message}")
+            false
+        }
+    }
+
+    // fillPassword resolves the program-wide password (get-or-create), injects it,
+    // and copies it. First time on a program it also reports it is shared.
     private fun fillPassword() {
         val pPos = programSpinner.selectedItemPosition
         val aPos = accountSpinner.selectedItemPosition
         if (pPos !in programIds.indices) { done("Elegí un programa."); return }
         if (aPos !in accountIds.indices) { done("Elegí (o creá) una cuenta."); return }
-        if (accountHasPass.getOrElse(aPos) { false }) {
-            val pid = programIds[pPos]
-            val cid = accountIds[aPos]
-            setStatus("Trayendo password ...")
-            thread {
-                try {
-                    val j = JSONObject(BountexApi.apiGet(this, "/api/programs/$pid/credentials/$cid/password"))
-                    val pw = j.optString("password")
-                    if (pw.isEmpty()) { generateAndSave(pPos, aPos); return@thread }
-                    runOnUiThread { injectValue(pw, "Password") }
-                } catch (e: Exception) {
-                    done("No pude traer la password: ${e.message}")
-                }
+        resolveProgramPassword(pPos, aPos) { pw, created ->
+            runOnUiThread {
+                injectValue(pw, "Password", "password")
+                if (created) done("Password generada y copiada — misma para todo el programa.")
             }
-        } else {
-            generateAndSave(pPos, aPos)
         }
     }
 
-    // generateAndSave makes a fresh password per the policy, upserts it onto the
-    // account (same domain+username → updates the row), injects it, and refreshes.
+    // generateAndSave regenerates the program password (replaces prog_pass_<pid>),
+    // upserts it onto the current account, injects and re-copies it. This is the
+    // "generar nueva (reemplaza en el programa)" path.
     private fun generateAndSave(pPos: Int, aPos: Int) {
         val pid = programIds[pPos]
-        val user = accountUsernames.getOrElse(aPos) { "" }
-        val domain = accountDomains.getOrElse(aPos) { "" }.ifEmpty { programDomain() }
-        if (user.isEmpty() || domain.isEmpty()) { done("Falta usuario o dominio de la cuenta."); return }
         val pw = generatePassword()
         setStatus("Generando y guardando password ...")
         thread {
-            try {
-                val body = JSONObject()
-                    .put("domain", domain).put("username", user)
-                    .put("password", pw).put("note", "") // empty note keeps the existing one
-                    .toString()
-                BountexApi.apiPost(this, "/api/programs/$pid/credentials", body)
-                runOnUiThread { injectValue(pw, "Password generada") }
-                loadAccounts(pid, user) // refresh (now has 🔑), keep it selected
-            } catch (e: Exception) {
-                done("No pude guardar la password: ${e.message}")
+            saveProgPass(pid, pw)
+            if (upsertPasswordOnAccount(pid, aPos, pw)) {
+                runOnUiThread { injectValue(pw, "Password generada", "password") }
             }
         }
     }
 
     private fun showPassMenu(anchor: View) {
         val menu = PopupMenu(this, anchor)
-        menu.menu.add(0, 0, 0, "generar nueva")
-        menu.menu.add(0, 1, 1, "configurar política…")
+        menu.menu.add(0, 0, 0, "copiar password")
+        menu.menu.add(0, 1, 1, "usar la misma en esta cuenta")
+        menu.menu.add(0, 2, 2, "generar nueva (reemplaza en el programa)")
+        menu.menu.add(0, 3, 3, "configurar política…")
         menu.setOnMenuItemClickListener { item ->
+            val pPos = programSpinner.selectedItemPosition
+            val aPos = accountSpinner.selectedItemPosition
+            val haveSel = pPos in programIds.indices && aPos in accountIds.indices
             when (item.itemId) {
-                0 -> {
-                    val pPos = programSpinner.selectedItemPosition
-                    val aPos = accountSpinner.selectedItemPosition
-                    if (pPos !in programIds.indices || aPos !in accountIds.indices) done("Elegí una cuenta.")
-                    else generateAndSave(pPos, aPos)
+                0 -> { // copiar password: fetch-or-generate, then copy
+                    if (!haveSel) done("Elegí una cuenta.")
+                    else resolveProgramPassword(pPos, aPos) { pw, _ ->
+                        runOnUiThread { copyToClipboard("bountex-pass", pw); done("Password copiada — misma para todo el programa.") }
+                    }
                 }
-                1 -> editPassPolicy()
+                1 -> { // usar la misma en esta cuenta: upsert the program password onto it
+                    if (!haveSel) done("Elegí una cuenta.")
+                    else resolveProgramPassword(pPos, aPos, saveOnGenerate = false) { pw, _ ->
+                        thread {
+                            if (upsertPasswordOnAccount(programIds[pPos], aPos, pw)) {
+                                runOnUiThread {
+                                    copyToClipboard("bountex-pass", pw)
+                                    done("Password aplicada a ${roleOrAccount(aPos)} (misma del programa).")
+                                }
+                            }
+                        }
+                    }
+                }
+                2 -> { // generar nueva: diverges any siblings → confirm
+                    if (!haveSel) done("Elegí una cuenta.")
+                    else AlertDialog.Builder(this)
+                        .setTitle("Generar nueva password")
+                        .setMessage("Reemplaza la password del programa y de esta cuenta; las cuentas que compartían la anterior dejarán de coincidir.")
+                        .setPositiveButton("Generar") { _, _ -> generateAndSave(pPos, aPos) }
+                        .setNegativeButton("Cancelar", null)
+                        .show()
+                }
+                3 -> editPassPolicy()
             }
             true
         }
         menu.show()
+    }
+
+    // roleOrAccount names an account by its role note, else its username.
+    private fun roleOrAccount(aPos: Int): String {
+        val note = accountNotes.getOrElse(aPos) { "" }
+        return if (note.isNotBlank()) note else accountUsernames.getOrElse(aPos) { "cuenta" }
     }
 
     // Password policy (device-only): length + whether to include symbols, for sites
@@ -721,18 +948,25 @@ class CaptureActivity : AppCompatActivity() {
         }
     }
 
-    // injectValue sets the value of the focused field (or the first visible input)
-    // using the native setter + input/change events, so React-controlled forms see it.
-    private fun injectValue(value: String, what: String) {
+    // injectValue sets the value of the focused field (or the best-matching visible
+    // input) using the native setter + input/change events, so React-controlled
+    // forms see it. kind ("email"/"password"/"") biases targeting toward the matching
+    // field class (F5). The value is always copied to the clipboard first, so even a
+    // miss leaves it pasteable (F3).
+    private fun injectValue(value: String, what: String, kind: String = "") {
+        copyToClipboard("bountex", value) // F3: always pasteable, even on no-field
         val v = JSONObject.quote(value)
+        val k = JSONObject.quote(kind)
         val js = """
-            (function(val){
+            (function(val, kind){
               function ok(e){ return e && (e.tagName==='INPUT'||e.tagName==='TEXTAREA') && !e.disabled && !e.readOnly; }
-              var el = document.activeElement;
-              if(!ok(el)){
-                var ins = Array.prototype.slice.call(document.querySelectorAll('input,textarea'));
-                el = ins.filter(function(i){ var s=getComputedStyle(i); return i.type!=='hidden'&&s.display!=='none'&&s.visibility!=='hidden'&&i.offsetParent!==null; })[0];
-              }
+              function vis(i){ var s=getComputedStyle(i); return i.type!=='hidden'&&s.display!=='none'&&s.visibility!=='hidden'&&i.offsetParent!==null; }
+              var ins = Array.prototype.slice.call(document.querySelectorAll('input,textarea')).filter(function(i){ return ok(i)&&vis(i); });
+              var el = null;
+              if(kind==='password'){ el = ins.filter(function(i){ return i.type==='password'; })[0]; }
+              else if(kind==='email'){ el = ins.filter(function(i){ return i.type!=='password'; })[0]; }
+              if(!el){ var a=document.activeElement; if(ok(a)&&vis(a)) el=a; }
+              if(!el){ el = ins[0]; }
               if(!ok(el)) return 'no-field';
               el.focus();
               var proto = el.tagName==='TEXTAREA'?window.HTMLTextAreaElement.prototype:window.HTMLInputElement.prototype;
@@ -741,11 +975,138 @@ class CaptureActivity : AppCompatActivity() {
               el.dispatchEvent(new Event('input',{bubbles:true}));
               el.dispatchEvent(new Event('change',{bubbles:true}));
               return 'ok';
-            })($v);
+            })($v, $k);
         """.trimIndent()
         web.evaluateJavascript(js) { r ->
-            if (r != null && r.contains("no-field")) done("Tocá primero el campo del formulario.")
-            else setStatus("$what inyectado.")
+            if (r != null && r.contains("no-field")) done("Sin campo — valor copiado, pegalo a mano.")
+            else setStatus("$what inyectado. (copiado)")
+        }
+    }
+
+    private fun copyToClipboard(label: String, value: String) {
+        if (value.isBlank()) return
+        val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText(label, value))
+    }
+
+    // ---- F5: smart, context-aware fill for multi-step (email-then-password) logins ----
+
+    // smartFill probes the current form and fills the credential class that is
+    // actually present: on an email-only screen the ▶Pass button fills the email,
+    // on a password-only screen the Email button fills the password; when both are
+    // present each button fills its own (explicit intent honored). "none" falls back
+    // to the button's named behaviour (the value is still copied by injectValue).
+    private fun smartFill(preferred: String) {
+        detectFieldKind { kind ->
+            val fill = when (kind) {
+                "email" -> "email"
+                "password" -> "password"
+                "both" -> preferred
+                else -> preferred // none
+            }
+            updateFieldHint(if (kind == "none") "none" else fill)
+            if (fill == "password") fillPassword() else fillEmail(selectedAccountEmail())
+        }
+    }
+
+    // detectFieldKind classifies the visible form: "both" | "email" | "password" |
+    // "none", reusing the same visibility filter as injectValue.
+    private fun detectFieldKind(cb: (String) -> Unit) {
+        val js = """
+            (function(){
+              function vis(i){ var s=getComputedStyle(i); return i.type!=='hidden'&&s.display!=='none'&&s.visibility!=='hidden'&&i.offsetParent!==null; }
+              var ins = Array.prototype.slice.call(document.querySelectorAll('input,textarea')).filter(function(i){ return !i.disabled && !i.readOnly && vis(i); });
+              var hasPass = ins.some(function(i){ return i.type==='password'; });
+              function emaily(i){
+                var t=(i.type||'').toLowerCase();
+                var ac=(i.getAttribute('autocomplete')||'').toLowerCase();
+                var n=((i.name||'')+' '+(i.id||'')).toLowerCase();
+                if(t==='email'||t==='tel') return true;
+                if(/email|user|login|phone|mobile/.test(ac)) return true;
+                if(/email|user|login|phone|mobile/.test(n)) return true;
+                if(t==='text'||t==='') return true;
+                return false;
+              }
+              var hasEmail = ins.some(function(i){ return i.type!=='password' && emaily(i); });
+              if(hasPass && hasEmail) return 'both';
+              if(hasPass) return 'password';
+              if(hasEmail) return 'email';
+              return 'none';
+            })();
+        """.trimIndent()
+        web.evaluateJavascript(js) { r ->
+            val k = (r ?: "").trim().trim('"').ifEmpty { "none" }
+            cb(k)
+        }
+    }
+
+    private fun updateFieldHint(kind: String) {
+        fieldHint.text = when (kind) {
+            "email" -> "campo: email"
+            "password" -> "campo: password"
+            else -> "campo: ninguno"
+        }
+    }
+
+    // ---- F4: capture-readiness — arm the ▶ + show a login-state chip ----
+
+    // looksLoggedIn is a cheap client-side hint: there is a real session cookie (not
+    // only a consent/CSRF/analytics cookie) and the URL is off the login path.
+    private fun looksLoggedIn(url: String?, cookie: String?): Boolean {
+        if (url.isNullOrBlank() || cookie.isNullOrBlank()) return false
+        val path = try { java.net.URI(url).path?.lowercase() ?: "" } catch (_: Exception) { "" }
+        if (Regex("/(login|signin|sign_in|sign-in)").containsMatchIn(path)) return false
+        val junk = Regex("(?i)consent|csrf|xsrf|cookie|gdpr|banner|locale|lang|^_ga|^_gid|^_gat|timezone|^tz$")
+        val names = cookie.split(";").mapNotNull { it.substringBefore("=").trim().takeIf { n -> n.isNotEmpty() } }
+        return names.any { !junk.containsMatchIn(it) }
+    }
+
+    private fun refreshReadyState(url: String?) {
+        if (url.isNullOrBlank() || !url.startsWith("http")) return
+        val cookie = CookieManager.getInstance().getCookie(url)
+        val ready = looksLoggedIn(url, cookie)
+        runOnUiThread {
+            captureBtn.setTextColor(
+                if (ready) ContextCompat.getColor(this, android.R.color.holo_green_dark) else defaultBtnColor,
+            )
+            status.text = if (ready) "● logueado — listo para capturar" else "○ sin sesión"
+        }
+    }
+
+    // ---- F8: one-tap login cleaner — tick remember-me + close the cookie banner ----
+
+    // runCleanLogin is conservative: it ticks the FIRST visible remember-me checkbox
+    // and clicks the FIRST visible consent/accept button; it never submits a login
+    // form. report=false is the silent auto-clean path.
+    private fun runCleanLogin(report: Boolean) {
+        val js = """
+            (function(){
+              function vis(e){ if(!e) return false; var s=getComputedStyle(e); return s.display!=='none'&&s.visibility!=='hidden'&&e.offsetParent!==null; }
+              var did=[];
+              var boxes = Array.prototype.slice.call(document.querySelectorAll('input[type=checkbox]')).filter(vis);
+              for(var i=0;i<boxes.length;i++){ var b=boxes[i];
+                var lab=((b.name||'')+' '+(b.id||'')+' '+(b.getAttribute('aria-label')||'')).toLowerCase();
+                var pl=b.closest('label'); if(pl) lab+=' '+((pl.innerText||'')).toLowerCase();
+                if(/remember|keep.?me|stay.?signed|recordar|mantener/.test(lab)){
+                  if(!b.checked){ b.click(); if(!b.checked){ b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true})); } did.push('remember'); }
+                  break;
+                }
+              }
+              var btns = Array.prototype.slice.call(document.querySelectorAll('button,a,input[type=button],input[type=submit],[role=button]')).filter(vis);
+              for(var j=0;j<btns.length;j++){ var t=((btns[j].innerText||btns[j].value||btns[j].getAttribute('aria-label')||'')).trim().toLowerCase();
+                if(/sign|log.?in|iniciar|entrar|ingresar/.test(t)) continue;
+                if(/(accept|aceptar|agree|allow all|allow cookies|got it|entendido)/.test(t)){ btns[j].click(); did.push('banner'); break; }
+              }
+              return did.join(',');
+            })();
+        """.trimIndent()
+        web.evaluateJavascript(js) { r ->
+            if (!report) return@evaluateJavascript
+            val s = (r ?: "").trim().trim('"')
+            val parts = ArrayList<String>()
+            if (s.contains("remember")) parts.add("Recordarme ✓")
+            if (s.contains("banner")) parts.add("banner cerrado")
+            done(if (parts.isEmpty()) "Nada que limpiar." else parts.joinToString(" · "))
         }
     }
 }
