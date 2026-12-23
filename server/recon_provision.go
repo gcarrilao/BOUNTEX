@@ -21,6 +21,16 @@ type reconProgram struct {
 		Pattern string `json:"pattern"` // "*.example.com" | "app.example.com"
 	} `json:"scope"`
 	H1 *reconH1 `json:"h1"` // program-quality signals from the H1 hackers API (nil until h1-sync fills them)
+	// RegisterURLs are the program's self-serve B2C/B2B signup/register surfaces
+	// with their difficulty. Internal federated-SSO logins (Google/Microsoft/Okta)
+	// are not self-serve and never appear here. Stored as per-program signup
+	// surfaces (db.company_signup_surfaces) so the "login" worth-signal is per
+	// surface, not per program.
+	RegisterURLs []struct {
+		URL    string `json:"url"`
+		Signup string `json:"signup"`
+		Source string `json:"source"`
+	} `json:"register_urls"`
 }
 
 // reconH1 is the per-program quality signal the signup report carries from

@@ -67,8 +67,8 @@ func isQualityLabel(l string) bool {
 // minting a login for when it is labelled "login" and not "account" and not
 // hard-gated ("cloudflare"). The labels come from signals that already exist:
 //
-//	login      — the recon signup report lists it (every program there has a
-//	             login/register surface).
+//	login      — the program has >=1 capturable signup surface (a self-serve
+//	             register URL from the recon report that has not been flagged).
 //	account    — a stored credential or identity exists (the login is done).
 //	cloudflare — a scope host matches the Cloudflare-gated relay host list
 //	             (ARTEX_UPSTREAM_SOCKS_HOSTS).
@@ -95,20 +95,51 @@ func (s *Server) deriveCompanyLabels(ctx context.Context) (labelDeriveResult, er
 	// row first, so feeding it an empty login set used to erase every login/quality
 	// label — and that recompute runs 2 min after each startup, so a flaky upstream
 	// left the operator with fewer labelled programs on every deploy.
-	login := map[string]bool{}
+	//
+	// On a usable report we also sync each program's signup surfaces (the
+	// register_urls) to its company, then derive the login label per surface:
+	// a program is "login" when it holds >=1 capturable surface, not merely
+	// because it appeared in the report. The surface sync is non-destructive of
+	// operator flags (capturable/flag_reason) and never deletes surfaces.
 	h1 := map[string]*reconH1{}
 	reportOK := false
+	// Company ids keyed by normalized name, to match report programs to companies.
+	idByNKey := map[string]int64{}
+	for _, c := range companies {
+		idByNKey[c.NKey] = c.ID
+	}
 	if signupConfig.URL != "" && signupConfig.Token != "" {
 		if raw, ferr := signupFetch(ctx, signupConfig.URL, signupConfig.Token); ferr == nil {
 			var rep reconReport
 			if json.Unmarshal(raw, &rep) == nil && len(rep.Programs) > 0 {
 				reportOK = true
 				for _, p := range rep.Programs {
-					if n := db.NormalizeCompanyName(p.Program); n != "" {
-						login[n] = true
-						if p.H1 != nil {
-							h1[n] = p.H1
+					n := db.NormalizeCompanyName(p.Program)
+					if n == "" {
+						continue
+					}
+					if p.H1 != nil {
+						h1[n] = p.H1
+					}
+					cid, ok := idByNKey[n]
+					if !ok {
+						continue // program has no matching company yet
+					}
+					surfaces := make([]db.SignupSurface, 0, len(p.RegisterURLs))
+					for _, ru := range p.RegisterURLs {
+						if strings.TrimSpace(ru.URL) == "" {
+							continue
 						}
+						surfaces = append(surfaces, db.SignupSurface{
+							CompanyID: cid, URL: ru.URL, Signup: ru.Signup, Source: ru.Source,
+						})
+					}
+					if len(surfaces) == 0 {
+						continue
+					}
+					// One upsert error must not abort the whole derive: log and carry on.
+					if err := cs.UpsertSignupSurfaces(cid, surfaces); err != nil {
+						log.Printf("company labels: upsert signup surfaces for %q: %v", p.Program, err)
 					}
 				}
 			} else {
@@ -129,6 +160,16 @@ func (s *Server) deriveCompanyLabels(ctx context.Context) (labelDeriveResult, er
 		}
 	}
 
+	// On a usable report the login label is per surface: a company is worth a
+	// login when it holds at least one capturable signup surface. This reflects
+	// every sync + operator flag made above.
+	var capturable map[int64]bool
+	if reportOK {
+		if capturable, err = cs.CompaniesWithCapturableSurface(); err != nil {
+			return res, err
+		}
+	}
+
 	accounts, err := cs.CompaniesWithAccount()
 	if err != nil {
 		return res, err
@@ -139,7 +180,7 @@ func (s *Server) deriveCompanyLabels(ctx context.Context) (labelDeriveResult, er
 	for _, c := range companies {
 		var ls []string
 		if reportOK {
-			if login[c.NKey] {
+			if capturable[c.ID] {
 				ls = append(ls, "login")
 			}
 			ls = append(ls, h1QualityLabels(h1[c.NKey])...)
