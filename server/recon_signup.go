@@ -22,7 +22,10 @@ func SetSignupConfig(url, token string) {
 	signupConfig.URL, signupConfig.Token = strings.TrimSpace(url), strings.TrimSpace(token)
 }
 
-const signupMaxBytes = 400000
+// signupMaxBytes caps the report we read. It grows with the program list (already
+// ~334 KB), so the cap is generous; crossing it must FAIL loudly, never truncate
+// silently — a truncated report fails to parse and used to wipe every auto label.
+const signupMaxBytes = 8 << 20 // 8 MiB
 
 // signupClient goes straight to Windmill on the internal network, never through
 // the agents' proxy.
@@ -41,12 +44,17 @@ var signupFetch = func(ctx context.Context, url, token string) ([]byte, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	out, err := io.ReadAll(io.LimitReader(resp.Body, signupMaxBytes))
+	// Read one byte past the cap so an oversized report is detected and rejected
+	// rather than silently truncated (truncated JSON fails to parse downstream).
+	out, err := io.ReadAll(io.LimitReader(resp.Body, signupMaxBytes+1))
 	if err != nil {
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("recon pipeline answered %d: %.300s", resp.StatusCode, out)
+	}
+	if len(out) > signupMaxBytes {
+		return nil, fmt.Errorf("recon pipeline report exceeds %d bytes; raise signupMaxBytes", signupMaxBytes)
 	}
 	return out, nil
 }

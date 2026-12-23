@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"os"
 	"strconv"
@@ -52,6 +53,16 @@ func h1QualityLabels(q *reconH1) []string {
 	return ls
 }
 
+// isQualityLabel reports whether a label is one of the H1 prioritisation labels
+// (the ones derived from the recon report, preserved when the report is unusable).
+func isQualityLabel(l string) bool {
+	switch l {
+	case "fresh", "fast-pay", "managed", "low-barrier", "safe-harbor", "untouched":
+		return true
+	}
+	return false
+}
+
 // Auto-derived company labels power the program-list filter. A company is worth
 // minting a login for when it is labelled "login" and not "account" and not
 // hard-gated ("cloudflare"). The labels come from signals that already exist:
@@ -77,14 +88,21 @@ func (s *Server) deriveCompanyLabels(ctx context.Context) (labelDeriveResult, er
 		return res, err
 	}
 
-	// login set + H1 quality signals from the recon signup report; skipped (not
-	// fatal) if the recon pipeline is not connected or the fetch fails.
+	// login set + H1 quality signals from the recon signup report. reportOK stays
+	// false on any fetch error, non-JSON (e.g. a truncated oversized report) or an
+	// empty program list. When it is false we must PRESERVE the login/quality labels
+	// we already hold instead of wiping them: ReplaceAutoLabels clears every auto
+	// row first, so feeding it an empty login set used to erase every login/quality
+	// label — and that recompute runs 2 min after each startup, so a flaky upstream
+	// left the operator with fewer labelled programs on every deploy.
 	login := map[string]bool{}
 	h1 := map[string]*reconH1{}
+	reportOK := false
 	if signupConfig.URL != "" && signupConfig.Token != "" {
 		if raw, ferr := signupFetch(ctx, signupConfig.URL, signupConfig.Token); ferr == nil {
 			var rep reconReport
-			if json.Unmarshal(raw, &rep) == nil {
+			if json.Unmarshal(raw, &rep) == nil && len(rep.Programs) > 0 {
+				reportOK = true
 				for _, p := range rep.Programs {
 					if n := db.NormalizeCompanyName(p.Program); n != "" {
 						login[n] = true
@@ -93,7 +111,21 @@ func (s *Server) deriveCompanyLabels(ctx context.Context) (labelDeriveResult, er
 						}
 					}
 				}
+			} else {
+				log.Printf("company labels: recon report unusable (empty or non-JSON); preserving existing login/quality labels")
 			}
+		} else {
+			log.Printf("company labels: recon fetch failed (%v); preserving existing login/quality labels", ferr)
+		}
+	}
+
+	// When the report is unusable, carry forward the login + H1 quality labels we
+	// already hold so the recompute never drops them. account/cloudflare still
+	// refresh below from reliable local signals.
+	var prior map[int64][]string
+	if !reportOK {
+		if prior, err = cs.AllCompanyLabels(); err != nil {
+			return res, err
 		}
 	}
 
@@ -106,8 +138,18 @@ func (s *Server) deriveCompanyLabels(ctx context.Context) (labelDeriveResult, er
 	out := map[int64][]string{}
 	for _, c := range companies {
 		var ls []string
-		if login[c.NKey] {
-			ls = append(ls, "login")
+		if reportOK {
+			if login[c.NKey] {
+				ls = append(ls, "login")
+			}
+			ls = append(ls, h1QualityLabels(h1[c.NKey])...)
+		} else {
+			// Preserve previously-derived login + H1 quality labels.
+			for _, l := range prior[c.ID] {
+				if l == "login" || isQualityLabel(l) {
+					ls = append(ls, l)
+				}
+			}
 		}
 		if accounts[c.ID] {
 			ls = append(ls, "account")
@@ -115,7 +157,6 @@ func (s *Server) deriveCompanyLabels(ctx context.Context) (labelDeriveResult, er
 		if companyMatchesHostSuffix(c, cfSuffixes) {
 			ls = append(ls, "cloudflare")
 		}
-		ls = append(ls, h1QualityLabels(h1[c.NKey])...)
 		if len(ls) > 0 {
 			out[c.ID] = ls
 			for _, l := range ls {
