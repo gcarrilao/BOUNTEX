@@ -21,8 +21,12 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.WebViewFeature
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.Executor
 import kotlin.concurrent.thread
 
 /**
@@ -48,10 +52,28 @@ class CaptureActivity : AppCompatActivity() {
     private lateinit var autofillBar: View
     private lateinit var captureRow: View
     private lateinit var exitFullscreenBtn: Button
+    private lateinit var recBtn: Button
     // Neutral colour of the ▶ button, captured at onCreate to restore it (F4).
     private var defaultBtnColor = 0
     // Fullscreen: hide the system bars + all app chrome, leaving only the WebView.
     private var fullscreen = false
+
+    // ---- WebView egress recording (⏺ REC) ----
+    // The capture tunnel + session that route the WebView through the VPS recording
+    // MITM. `recording` is the operator's intent (survives a brief onPause); the
+    // process-wide ProxyController override is applied ONLY while this activity is
+    // foreground and torn down in onPause/onDestroy so it never leaks into another
+    // WebView (e.g. OAuthWebViewActivity).
+    private var tunnel: CaptureTunnel? = null
+    @Volatile private var captureSession: String? = null
+    private var tunnelPort = -1
+    private var recording = false
+    private var proxyApplied = false
+    private var recStarting = false
+    // Runs the ProxyController callback inline; it only flips a UI/state flag.
+    private val proxyExecutor = Executor { it.run() }
+    // Compare the bundled MITM CA against the server's once per app run (optional).
+    private var caChecked = false
 
     private var programIds = listOf<String>()
     private var accountIds = listOf<Long>()
@@ -110,6 +132,7 @@ class CaptureActivity : AppCompatActivity() {
         autofillBar = findViewById(R.id.autofillBar)
         captureRow = findViewById(R.id.captureRow)
         exitFullscreenBtn = findViewById(R.id.exitFullscreenBtn)
+        recBtn = findViewById(R.id.recBtn)
         defaultBtnColor = captureBtn.currentTextColor
 
         // Restore the last filter + the SSO-flagged programs from the device.
@@ -146,6 +169,7 @@ class CaptureActivity : AppCompatActivity() {
         findViewById<Button>(R.id.goBtn).setOnClickListener { loadUrl() }
         findViewById<Button>(R.id.newAccountBtn).setOnClickListener { newAccount() }
         findViewById<Button>(R.id.captureBtn).setOnClickListener { capture() }
+        recBtn.setOnClickListener { toggleRecord() }
         findViewById<Button>(R.id.configToggle).setOnClickListener {
             configPanel.visibility = if (configPanel.visibility == View.GONE) View.VISIBLE else View.GONE
         }
@@ -340,6 +364,194 @@ class CaptureActivity : AppCompatActivity() {
     override fun onBackPressed() {
         if (fullscreen) { setFullscreen(false); return }
         super.onBackPressed()
+    }
+
+    // ---- ⏺ WebView egress recording: start/stop the VPS MITM tunnel ----
+
+    private fun toggleRecord() {
+        if (recording) stopRecording() else startRecording()
+    }
+
+    // startRecording opens a capture session on the server, brings up the loopback
+    // tunnel, points the WebView proxy at it, and reloads the current page so the
+    // whole login journey records from the start. Guarded against double-start.
+    private fun startRecording() {
+        if (recording || recStarting) return
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            done("Este WebView no soporta proxy override — no puedo grabar.")
+            return
+        }
+        val pPos = programSpinner.selectedItemPosition
+        val aPos = accountSpinner.selectedItemPosition
+        if (pPos !in programIds.indices) { done("Elegí un programa para grabar."); return }
+        if (aPos !in accountIds.indices) { done("Elegí (o creá) una cuenta para grabar."); return }
+        val pid = programIds[pPos]
+        val cid = accountIds[aPos]
+        val startUrl = web.url?.takeIf { it.startsWith("http") }
+            ?: targetUrls.firstOrNull()
+        recStarting = true
+        setRecUi(starting = true)
+        setStatus("Abriendo sesión de captura ...")
+        thread {
+            try {
+                maybeCheckCa() // optional one-time CA sanity check (non-fatal)
+                val body = JSONObject().put("program", pid).put("credential_id", cid).toString()
+                val resp = JSONObject(BountexApi.apiPost(this, "/api/capture/session", body))
+                val session = resp.optString("session")
+                if (session.isEmpty()) throw RuntimeException("respuesta sin 'session'")
+                captureSession = session
+                val t = CaptureTunnel(this, BountexApi.currentAlias(), session)
+                t.onState = { s -> setStatus(s) }
+                val port = t.start()
+                if (port <= 0) throw RuntimeException("no pude abrir el tunnel local")
+                tunnel = t
+                tunnelPort = port
+                runOnUiThread {
+                    recording = true
+                    recStarting = false
+                    applyProxyOverride(port) {
+                        // Reload so the login flow is captured from byte zero.
+                        if (startUrl != null) web.loadUrl(startUrl) else web.reload()
+                        setRecUi(starting = false)
+                        setStatus("● GRABANDO — egress por el VPS. Logueate; al terminar tocá ⏹.")
+                    }
+                }
+            } catch (e: Exception) {
+                captureSession = null
+                tunnel?.stop(); tunnel = null; tunnelPort = -1
+                runOnUiThread {
+                    recStarting = false
+                    recording = false
+                    setRecUi(starting = false)
+                }
+                done("No pude empezar a grabar: ${e.message}")
+            }
+        }
+    }
+
+    // stopRecording clears the proxy override, tears down the tunnel, closes the
+    // server session, and runs the existing end-of-session cookie ingest so the
+    // recorded session binds to the account's identity.
+    private fun stopRecording() {
+        if (!recording && tunnel == null) return
+        recording = false
+        val session = captureSession
+        clearProxyOverride {
+            tunnel?.stop(); tunnel = null; tunnelPort = -1
+            setRecUi(starting = false)
+            setStatus("Cerrando sesión de captura ...")
+            thread {
+                if (session != null) {
+                    try { BountexApi.apiDelete(this, "/api/capture/session/$session") } catch (_: Exception) {}
+                }
+                captureSession = null
+            }
+            // Bind the captured session to the account (reuses the ingest path).
+            capture()
+        }
+    }
+
+    // applyProxyOverride routes the WebView through 127.0.0.1:<port>. Only real
+    // (dotted) hosts are proxied; loopback/simple hostnames go direct, so the tunnel
+    // is the sole egress for every target (fail-closed — no DIRECT fallback that
+    // could leak a target straight off the phone's IP).
+    private fun applyProxyOverride(port: Int, then: () -> Unit) {
+        try {
+            val cfg = ProxyConfig.Builder()
+                .addProxyRule("127.0.0.1:$port")
+                .addBypassRule("localhost")
+                .addBypassRule("127.0.0.1")
+                .bypassSimpleHostnames()
+                .build()
+            ProxyController.getInstance().setProxyOverride(cfg, proxyExecutor, Runnable {
+                proxyApplied = true
+                runOnUiThread { then() }
+            })
+        } catch (e: Exception) {
+            done("No pude enrutar el WebView: ${e.message}")
+            runOnUiThread { then() }
+        }
+    }
+
+    private fun clearProxyOverride(then: () -> Unit) {
+        if (!proxyApplied || !WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            runOnUiThread { then() }; return
+        }
+        try {
+            ProxyController.getInstance().clearProxyOverride(proxyExecutor, Runnable {
+                proxyApplied = false
+                runOnUiThread { then() }
+            })
+        } catch (_: Exception) {
+            proxyApplied = false
+            runOnUiThread { then() }
+        }
+    }
+
+    // setRecUi reflects the recording state on the ⏺ button (red while recording).
+    private fun setRecUi(starting: Boolean) = runOnUiThread {
+        when {
+            starting -> { recBtn.text = "…"; recBtn.setTextColor(defaultBtnColor) }
+            recording -> {
+                recBtn.text = "⏹"
+                recBtn.setTextColor(ContextCompat.getColor(this, R.color.bx_danger))
+            }
+            else -> { recBtn.text = "⏺"; recBtn.setTextColor(defaultBtnColor) }
+        }
+    }
+
+    // maybeCheckCa fetches the server's MITM CA once and warns if it no longer
+    // matches the bundled cert (the CA was regenerated → the app needs a rebuild).
+    // Best-effort and non-fatal: any failure (capture off, parse) is ignored.
+    private fun maybeCheckCa() {
+        if (caChecked) return
+        caChecked = true
+        try {
+            val raw = BountexApi.apiGet(this, "/api/capture/ca")
+            val serverPem = try { JSONObject(raw).optString("pem", raw) } catch (_: Exception) { raw }
+            val bundled = resources.openRawResource(R.raw.bountex_mitm_ca)
+                .bufferedReader().use { it.readText() }
+            fun norm(s: String) = s.replace(Regex("[^A-Za-z0-9]"), "")
+            if (norm(serverPem).isNotEmpty() && norm(bundled) != norm(serverPem)) {
+                done("⚠ La CA del MITM cambió — reconstruí la app con el cert nuevo o la grabación fallará por TLS.")
+            }
+        } catch (_: Exception) {
+            // capture may be off (503) or the route absent — skip silently.
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // ProxyController is process-wide: drop the override whenever we leave the
+        // foreground so it never affects another WebView. The tunnel + session stay
+        // up; onResume re-applies while still recording.
+        if (proxyApplied) clearProxyOverride {}
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (recording && !proxyApplied && tunnelPort > 0) {
+            applyProxyOverride(tunnelPort) {
+                setStatus("● GRABANDO — egress por el VPS.")
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        // Hard teardown: never leave the process-wide proxy override or the tunnel
+        // leaking past this activity.
+        val session = captureSession
+        if (proxyApplied && WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            try { ProxyController.getInstance().clearProxyOverride(proxyExecutor, Runnable {}) } catch (_: Exception) {}
+            proxyApplied = false
+        }
+        tunnel?.stop(); tunnel = null
+        recording = false
+        if (session != null) {
+            thread { try { BountexApi.apiDelete(this, "/api/capture/session/$session") } catch (_: Exception) {} }
+            captureSession = null
+        }
+        super.onDestroy()
     }
 
     private fun loadPrograms() {

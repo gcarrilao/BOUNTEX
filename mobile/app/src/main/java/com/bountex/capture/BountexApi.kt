@@ -160,6 +160,7 @@ object BountexApi {
     // ---------- authenticated calls ----------
     fun apiGet(ctx: Context, path: String): String = api(ctx, "GET", path, null)
     fun apiPost(ctx: Context, path: String, json: String): String = api(ctx, "POST", path, json)
+    fun apiDelete(ctx: Context, path: String): String = api(ctx, "DELETE", path, null)
 
     private fun api(ctx: Context, method: String, path: String, json: String?): String {
         for (attempt in 0..1) {
@@ -167,7 +168,11 @@ object BountexApi {
             val b = Request.Builder().url("$BASE$path")
                 .header("Authorization", "Bearer $token")
                 .header("User-Agent", "BountexCapture/0.2 (Android)")
-            if (method == "POST") b.post((json ?: "{}").toRequestBody(JSON)) else b.get()
+            when (method) {
+                "POST" -> b.post((json ?: "{}").toRequestBody(JSON))
+                "DELETE" -> b.delete()
+                else -> b.get()
+            }
             val resp = client(ctx).newCall(b.build()).execute()
             val text = resp.body?.string().orEmpty()
             val code = resp.code

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Platform TLS trust for the app's WebView. We ADD the BOUNTEX MITM CA (used by the
+  VPS recording proxy the capture WebView tunnels through) on top of the normal
+  system store, so Let's Encrypt (the artex API) and every ordinary HTTPS site keep
+  working unchanged. "user" stays trusted as a fallback for a manually installed CA.
+
+  Note: okhttp/Mtls builds its own SSLContext + TrustManager and is NOT governed by
+  this config, so this only affects the WebView's platform TLS. Cleartext stays off:
+  all targets are HTTPS; the hop to the local tunnel proxy is loopback proxy protocol.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+            <certificates src="@raw/bountex_mitm_ca" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

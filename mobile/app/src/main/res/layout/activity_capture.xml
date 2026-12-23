@@ -218,6 +218,20 @@
             android:textIsSelectable="true"
             android:textSize="12sp" />
 
+        <!-- ⏺ records the whole login→app journey through the VPS MITM tunnel; it
+             turns red while recording. Tap again (⏹) to stop + bind the session. -->
+        <Button
+            android:id="@+id/recBtn"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:textColor="@color/bx_text"
+            android:textSize="20sp"
+            android:text="⏺" />
+
         <Button
             android:id="@+id/captureBtn"
             style="?android:attr/buttonBarButtonStyle"
