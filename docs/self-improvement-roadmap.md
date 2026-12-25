@@ -178,13 +178,43 @@ byte-identical when unset):
   still open.
 - a gated wrap-up nudge so a worker files blocked/untried paths at settlement.
 
-Deferred to a later phase: **D (VoI priority)** — to be *advisory* only (a
-`voi_score` the planner sees + a tiebreaker under equal priority, never an
-authoritative reorder), because the exploration/exploitation balance lives in
-the planner's prose judgement, not a rankable column. Of its four terms novelty
-(pgvector) and impact (severity/poe) have sources, cost is buildable from
-activity tokens, and hit_rate needs new instrumentation off the `yields` edges
-that C now produces.
+**D (VoI priority)** is *advisory* only (signals the planner sees, never an
+authoritative reorder of claiming), because the exploration/exploitation balance
+lives in the planner's prose judgement, not a rankable column. Of its four terms
+novelty (pgvector) has a ready source, impact (severity/poe) and cost (activity
+tokens) are buildable, and hit_rate needs cross-task retrieval off the `yields`
+edges that C now produces. Part D ships incrementally, starting with novelty
+below.
+
+## Phase 3 part D — VoI novelty advisory (shipped, flag-gated, off by default)
+
+The first and highest-certainty VoI term: **novelty**, surfaced as advice so the
+planner stops spawning or keeping redundant parallel directions (the recurring
+"same area explored N times" waste). It is the term pgvector unlocks directly and
+the one with no cold-start problem — it needs only the intents already in the
+current task.
+
+What shipped (behind `ARTEX_VOI_ENABLED`, **off by default** → `graph_overview`
+byte-identical when unset):
+
+- `ExplorationStore.IntentNovelty` — for every *embedded open* intent, one SQL
+  query (a `LATERAL` nearest-neighbour join over `node_embeddings`) finds its
+  single closest other intent in the task and returns `novelty = 1 − cosine
+  similarity` (1.0 when it has no embedded peer yet). Read-only.
+- the planner's `graph_overview` annotates each `open_intents` row with its
+  `novelty`, and — when the nearest peer is a near-duplicate (cosine ≥ 0.90) —
+  a `likely_dup_of` / `dup_sim` pair naming the twin, plus a `voi_note`
+  explaining the signal is advice only.
+- **it never touches `ReadyFrontier` / `claimNext`.** Priority stays the sole
+  authoritative claim lever; novelty only informs the planner's prose. Intents
+  not embedded yet are simply left unannotated (best-effort, never a gate).
+
+Still to come under D: the **hit_rate** term (fraction of the nearest *past*
+intents — cross-task, via a neighbourhood search over `yields` edges — that
+produced findings), **impact** (neighbour finding severity), and, only if a
+per-intent cost signal is instrumented, a `÷ cost` term. An equal-priority
+`voi_score` tiebreaker in `ReadyFrontier` is a possible later refinement, kept
+out of this cut so the claim path stays untouched.
 
 ## Phases 4–6 — planned
 
@@ -212,3 +242,5 @@ Kept short here; each gets its own detail section when it starts.
 | 2026-12-25 | Phase 1 shipped: pgvector on Postgres, local TEI embedder (bge-base-en-v1.5), `node_embeddings` (migration 0028), embedding loop + observe-only near-duplicate detection (`ac0aa19`) |
 | 2026-12-25 | Phase 2 re-targeted after measurement (workers ~71% vs planner ~26% of input, ~95% cache-read): worker `max_turns` 0→80 and `context_window_k` 200→100, both config-only/reversible on the live VPS. Planner digest deferred. |
 | 2026-12-25 | Phase 3 part C shipped (flag-gated `ARTEX_LEADS_ENABLED`, off by default): `kind='lead'` nodes + `record_lead` worker tool + `leads` section in the planner overview + wrap-up nudge. VoI ranker (D) deferred to advisory-only. |
+| 2026-12-25 | Phase 3 part C PoC (live, flag on): 2 workers emitted `lead` nodes within ~5 min, each linked `derived_from` its intent + fact; on the next planner round one was `consumed` (acted on) and one `dismissed` — full lifecycle confirmed. UI: `lead` kind rendered in the exploration graph. |
+| 2026-12-26 | Phase 3 part D (novelty) shipped (flag-gated `ARTEX_VOI_ENABLED`, off by default): `IntentNovelty` (pgvector LATERAL nearest-intent) + advisory `novelty`/`likely_dup_of` annotations on the planner's `open_intents`, with `voi_note`. Claim path (`ReadyFrontier`) untouched. hit_rate/impact/cost terms still to come. |

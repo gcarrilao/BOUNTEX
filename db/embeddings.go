@@ -1,6 +1,7 @@
 package db
 
 import (
+	"database/sql"
 	"strconv"
 	"strings"
 )
@@ -113,6 +114,76 @@ LIMIT $3`, nodeID, threshold, limit)
 			return nil, err
 		}
 		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// NoveltyInfo is the advisory value-of-information novelty signal for one open
+// intent (Phase 3 D): how unlike it is to the nearest OTHER intent in the same
+// task. Novelty is 1 - cosine similarity to that nearest intent (1.0 when the
+// intent has no embedded peer yet). NearestID/NearestSim/NearestSummary describe
+// that peer so the planner can see which direction a low-novelty intent likely
+// duplicates. Purely advisory: never a claiming gate, never reorders anything.
+type NoveltyInfo struct {
+	Novelty        float64
+	NearestID      int64
+	NearestSim     float64
+	NearestSummary string
+}
+
+// IntentNovelty computes the advisory novelty signal for every embedded open
+// intent in the exploration. For each open intent it finds its single nearest
+// OTHER intent by cosine distance and returns novelty = 1 - that similarity.
+// Open intents that are not embedded yet are simply absent from the map
+// (best-effort advice, never a gate). Read-only.
+func (s *ExplorationStore) IntentNovelty(limit int) (map[int64]NoveltyInfo, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := s.db.Query(`
+WITH tgt AS (
+	SELECT e.node_id, e.embedding
+	FROM node_embeddings e
+	JOIN exploration_nodes n ON n.id = e.node_id
+	WHERE e.exploration_id = $1 AND e.kind = 'intent' AND n.state = 'open'
+)
+SELECT t.node_id, nn.node_id, nn.sim, nn.summary
+FROM tgt t
+LEFT JOIN LATERAL (
+	SELECT o.node_id,
+	       1 - (o.embedding <=> t.embedding) AS sim,
+	       COALESCE(NULLIF(m.payload->>'summary',''), NULLIF(m.payload->>'text',''), '') AS summary
+	FROM node_embeddings o
+	JOIN exploration_nodes m ON m.id = o.node_id
+	WHERE o.exploration_id = $1 AND o.kind = 'intent' AND o.node_id <> t.node_id
+	ORDER BY o.embedding <=> t.embedding
+	LIMIT 1
+) nn ON true
+LIMIT $2`, s.expID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[int64]NoveltyInfo)
+	for rows.Next() {
+		var id int64
+		var nearID sql.NullInt64
+		var sim sql.NullFloat64
+		var summary sql.NullString
+		if err := rows.Scan(&id, &nearID, &sim, &summary); err != nil {
+			return nil, err
+		}
+		ni := NoveltyInfo{Novelty: 1.0}
+		if nearID.Valid && sim.Valid {
+			ni.NearestID = nearID.Int64
+			ni.NearestSim = sim.Float64
+			ni.NearestSummary = summary.String
+			ni.Novelty = 1 - sim.Float64
+			if ni.Novelty < 0 {
+				ni.Novelty = 0
+			}
+		}
+		out[id] = ni
 	}
 	return out, rows.Err()
 }

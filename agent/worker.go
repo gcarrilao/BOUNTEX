@@ -454,6 +454,22 @@ func leadsEnabled() bool {
 	return false
 }
 
+// VoIEnv opts into Phase 3 D: the planner's graph overview annotates each open
+// intent with an advisory value-of-information novelty signal (1 - cosine
+// similarity to the nearest other intent, via the pgvector embeddings) so the
+// planner can merge or deprioritise redundant directions. Advisory only — it is
+// never a claiming gate and never reorders the frontier. Off by default: when
+// unset/false, graph_overview is byte-identical.
+const VoIEnv = "ARTEX_VOI_ENABLED"
+
+func voiEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(VoIEnv))) {
+	case "1", "true", "on", "yes":
+		return true
+	}
+	return false
+}
+
 // workerSystemParts splits workerSystem at the first per-intent volatile
 // segment (workerArtifactSpec(runDir)) without reordering any text:
 //   - staticPart  = body + untrustedContentTail + workerTrafficBlock

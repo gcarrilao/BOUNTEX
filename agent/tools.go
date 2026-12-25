@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -137,6 +138,34 @@ func compactIntents(ns []*db.Node, parentsOf, yieldsOf map[int64][]int64) []map[
 	}
 	return out
 }
+
+// voiNote explains the advisory novelty signal to the planner (Phase 3 D).
+const voiNote = "novelty ∈ [0,1] on open_intents is an ADVISORY value-of-information signal (1 − cosine similarity to the nearest other intent in this task): low novelty means the direction likely duplicates another intent (see likely_dup_of/dup_sim). Use it to merge or deprioritise redundant directions when you generate or re-prioritise work. It is advice only — priority stays your authoritative lever and novelty never reorders claiming by itself."
+
+// annotateNovelty folds the advisory VoI novelty signal onto compact open-intent
+// rows in place. Intents without an embedding yet (absent from nov) are left
+// untouched. A near-duplicate peer is surfaced as likely_dup_of so the planner
+// can merge or drop the redundant direction.
+func annotateNovelty(intents []map[string]any, nov map[int64]db.NoveltyInfo) {
+	const dupSim = 0.90
+	for _, m := range intents {
+		id, ok := m["id"].(int64)
+		if !ok {
+			continue
+		}
+		ni, ok := nov[id]
+		if !ok {
+			continue
+		}
+		m["novelty"] = round2(ni.Novelty)
+		if ni.NearestID != 0 && ni.NearestSim >= dupSim {
+			m["likely_dup_of"] = ni.NearestID
+			m["dup_sim"] = round2(ni.NearestSim)
+		}
+	}
+}
+
+func round2(x float64) float64 { return math.Round(x*100) / 100 }
 
 // ToolSet exposes the PG-backed dual graph (asset + exploration) to an LLM agent.
 // One ToolSet is created per planner/worker run; per-run signals live here.
@@ -609,7 +638,17 @@ func (t *ToolSet) graphOverviewDataFor(ctx context.Context, planning bool) map[s
 	hidden := func(id int64) bool { _, c := covered[id]; return c && !hotAtRender[id] }
 	const openIntentsCap = 30
 	fr, _ := t.ts.Frontier(openIntentsCap) // priority DESC, id ASC — the top N by priority; the real total is in frontier_open
-	out["open_intents"] = compactIntents(fr, parentsOf, yieldsOf)
+	oi := compactIntents(fr, parentsOf, yieldsOf)
+	// Phase 3 D (flag-gated): fold the advisory value-of-information novelty
+	// signal onto the open intents so the planner can spot redundant directions.
+	// Advisory only — it never reorders the frontier or gates claiming.
+	if voiEnabled() {
+		if nov, err := t.ts.IntentNovelty(openIntentsCap); err == nil && len(nov) > 0 {
+			annotateNovelty(oi, nov)
+			out["voi_note"] = voiNote
+		}
+	}
+	out["open_intents"] = oi
 	all, _ := t.ts.ListByKind(db.KindIntent, 300)
 	var running, recentDone []*db.Node
 	for _, n := range all {
