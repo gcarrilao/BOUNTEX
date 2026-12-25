@@ -173,6 +173,9 @@ byte-identical when unset):
   workers when the flag is on.
 - open leads surfaced as a `leads` section in the planner's `graph_overview`
   every round (not windowed out).
+- a planner/main tool **`resolve_lead`** (consumed | dismissed, scoped to
+  `kind='lead'`) that closes the loop so the leads list stays focused on what is
+  still open.
 - a gated wrap-up nudge so a worker files blocked/untried paths at settlement.
 
 Deferred to a later phase: **D (VoI priority)** — to be *advisory* only (a

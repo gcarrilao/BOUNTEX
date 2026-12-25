@@ -1622,6 +1622,50 @@ func (t *ToolSet) recordLead() actool.CoreTool {
 		})
 }
 
+// resolveLead (Phase 3 C, gated) lets the planner/main agent close out leads from
+// the overview's leads section: 'consumed' once a lead is turned into an intent or
+// otherwise handled, 'dismissed' when it is not worth pursuing — so the leads list
+// stays focused on what is still open.
+func (t *ToolSet) resolveLead() actool.CoreTool {
+	return t.writeExpTool("resolve_lead", "Close out escalation lead(s) from the leads list: 'consumed' once you have turned a lead into an intent (add_intent) or it is otherwise handled, 'dismissed' if it is not worth pursuing. Keeps the leads list focused on what is still open. Pass the lead ids shown in the graph overview's leads section.",
+		obj(map[string]any{
+			"ids":         map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "lead node ids to resolve (from the leads section of the overview)"},
+			"disposition": str("'consumed' (acted on / turned into an intent) or 'dismissed' (not worth pursuing)"),
+		}, "ids", "disposition"),
+		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
+			var a struct {
+				IDs         []json.RawMessage `json:"ids"`
+				Disposition string            `json:"disposition"`
+			}
+			_ = json.Unmarshal(in, &a)
+			state := strings.ToLower(strings.TrimSpace(a.Disposition))
+			if state != "consumed" && state != "dismissed" {
+				return actool.Errorf("disposition must be 'consumed' or 'dismissed'"), nil
+			}
+			var done []int64
+			errs := map[string]string{}
+			for _, raw := range a.IDs {
+				id := pid(raw)
+				if id <= 0 {
+					continue
+				}
+				if err := t.ts.ResolveLead(id, state); err != nil {
+					errs[strconv.FormatInt(id, 10)] = err.Error()
+					continue
+				}
+				done = append(done, id)
+			}
+			if len(done) == 0 && len(errs) == 0 {
+				return actool.Errorf("no lead ids given"), nil
+			}
+			out := map[string]any{"resolved": done, "disposition": state}
+			if len(errs) > 0 {
+				out["errors"] = errs
+			}
+			return jsonResult(out)
+		})
+}
+
 func (t *ToolSet) listGoals() actool.CoreTool {
 	return t.readExpTool("list_goals", "List task goal nodes. With no arguments, returns up to 100 goals with open goals first. For all older/open goals use state=open, page and limit; that paginated form returns goals,total,has_more,next_page.",
 		listGoalsSchema(),
@@ -2941,7 +2985,7 @@ func (t *ToolSet) listWorkerTraces() actool.CoreTool {
 
 // PlannerTools is the read + intent-generation + goal-judgement tool set.
 func (t *ToolSet) PlannerTools() []actool.CoreTool {
-	return []actool.CoreTool{
+	tools := []actool.CoreTool{
 		t.graphOverview(), t.leaseStatus(), t.waitForLease(), t.listFindings(), t.listFacts(), t.nodeDetail(), t.knowledgeLookup(),
 		// cold-digest §6.1: restore folded cold nodes (digest body → members → detail).
 		t.expandDigest(),
@@ -2968,6 +3012,12 @@ func (t *ToolSet) PlannerTools() []actool.CoreTool {
 		// (by type + paginated), and decide on supplementary testing yourself.
 		t.listUntestedAssets(),
 	}
+	// resolve_lead (Phase 3 C): opt-in via ARTEX_LEADS_ENABLED. Lets the planner
+	// close out leads it has turned into intents or dismissed, keeping the list focused.
+	if leadsEnabled() {
+		tools = append(tools, t.resolveLead())
+	}
+	return tools
 }
 
 // leaseStatus reports the live per-host mutation leases held within this task

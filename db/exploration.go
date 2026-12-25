@@ -316,6 +316,23 @@ func (s *ExplorationStore) AddLead(payload map[string]any, anchors []int64, orig
 	return s.AddNode(KindLead, payload, 0, "open", origin, anchors)
 }
 
+// ResolveLead marks an escalation lead 'consumed' (acted on / turned into an intent)
+// or 'dismissed' (not worth pursuing). Scoped to kind='lead' so it can never mutate
+// another node by id. Returns an error if no such lead exists in this exploration.
+func (s *ExplorationStore) ResolveLead(id int64, state string) error {
+	if state != "consumed" && state != "dismissed" {
+		return fmt.Errorf("invalid lead state %q (want consumed|dismissed)", state)
+	}
+	res, err := s.db.Exec(`UPDATE exploration_nodes SET state=$1, content_version=content_version+1 WHERE id=$2 AND exploration_id=$3 AND kind='lead'`, state, id, s.expID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("lead %d does not exist", id)
+	}
+	return nil
+}
+
 // OriginFactID returns this exploration's root fact id — the KindFact node with
 // state='origin' seeded at task creation (the task root). Every intent traces
 // back to it. Returns 0 (no error) when none exists (legacy explorations created

@@ -804,7 +804,7 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 
 // MainAgentTools returns the human-interface tool set.
 func (t *ToolSet) MainAgentTools() []actool.CoreTool {
-	return []actool.CoreTool{
+	tools := []actool.CoreTool{
 		t.graphOverview(), t.listFindings(), t.listFacts(), t.nodeDetail(),
 		t.expandDigest(), // cold-digest §6.1
 		t.getWorkerOutput(), t.getWorkerTrace(), t.searchAllWorkerTraces(), t.addHint(), t.addIntent(),
@@ -825,6 +825,11 @@ func (t *ToolSet) MainAgentTools() []actool.CoreTool {
 		// (by type + paginated), and decide on supplementary testing yourself.
 		t.listUntestedAssets(),
 	}
+	// resolve_lead (Phase 3 C): opt-in via ARTEX_LEADS_ENABLED.
+	if leadsEnabled() {
+		tools = append(tools, t.resolveLead())
+	}
+	return tools
 }
 
 // AllDomainTools returns the union of all domain tools across all agent types,
