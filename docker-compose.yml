@@ -35,7 +35,10 @@ services:
     # at http://embedder:80. Readiness is handled by the embedding loop via TEI's
     # /health; the image has no shell for a compose healthcheck.
     image: ghcr.io/huggingface/text-embeddings-inference@sha256:22eac176ead3eb7008c672123b05331347e1a86661a7f27f3f6550dbe31ff96c
-    command: ["--model-id", "BAAI/bge-base-en-v1.5"]
+    # --auto-truncate: embed the first 512 tokens of longer node text instead of
+    # rejecting it (bge's max sequence length), so no single long node stalls the
+    # backfill. The leading text carries enough signal for dedup.
+    command: ["--model-id", "BAAI/bge-base-en-v1.5", "--auto-truncate"]
     volumes:
       - tei_cache:/data
     restart: unless-stopped
