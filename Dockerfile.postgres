@@ -1,0 +1,22 @@
+# PostgreSQL 16 with the pgvector extension, compiled from source onto the same
+# pinned alpine base the stack already runs. Keeping the base image means the
+# data directory's locale provider (musl) does not change, so the existing
+# pgdata volume stays valid in place — only the vector extension's shared object
+# is added. This also matches the project's posture of building from source and
+# pinning by digest rather than pulling a third-party prebuilt image.
+FROM postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+
+# pgvector 0.8.0. OPTFLAGS="" skips LLVM bitcode emission, so no clang/llvm
+# toolchain is needed; the extension is fully functional without JIT bitcode.
+# The build toolchain is installed in a virtual package and removed in the same
+# layer, so it does not ship in the final image.
+ARG PGVECTOR_VERSION=v0.8.0
+RUN set -eux; \
+    apk add --no-cache --virtual .build-deps build-base git; \
+    git clone --branch "${PGVECTOR_VERSION}" --depth 1 https://github.com/pgvector/pgvector.git /tmp/pgvector; \
+    cd /tmp/pgvector; \
+    make OPTFLAGS=""; \
+    make OPTFLAGS="" install; \
+    cd /; \
+    rm -rf /tmp/pgvector; \
+    apk del .build-deps
