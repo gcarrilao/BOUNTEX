@@ -117,14 +117,45 @@ in-flight registry, cross-task/program memory) reads the same embeddings.
 
 ---
 
-## Phases 2–6 — planned
+## Phase 2 — worker token tuning (shipped)
+
+Phase 2 was planned as the planner digest (B). Measuring a large prior hunt
+first re-ordered the priority. Of total input tokens the **planner is ~26%**,
+the **three workers ~71%**, and ~95% of all input is cheap cache-read. The
+dominant cost is `window × turns × intents` re-read per worker turn — and two of
+those factors sat at wasteful defaults:
+
+- the worker **context/compaction window** was the unset 200K default (effective
+  compaction threshold ~167K), and
+- worker **max_turns was 0 (unlimited)** — an intent was bounded only by a
+  20-minute wall clock, so some ran hundreds of turns.
+
+What fills the window is accumulated transcript history, not any single large
+payload: command/tool output is already capped (~30K chars) and spilled to disk,
+and captured traffic is tightly clipped. So the lever is the window and the turn
+count, not output caps.
+
+### Changes (done — config-only, reversible)
+
+- `agents.max_turns` for `worker`: 0 → **80** (DB; read live per worker build).
+  Cuts the long-running intents and the expensive *fresh* tokens.
+- `context_window_k`: 200 → **100** via an active LLM profile (`POST /api/llm`,
+  reusing the env-configured key; hot-reloaded, no restart). Halves the
+  re-read-per-turn — the largest *raw-volume* cut.
+
+Both apply to task runs started after the change. Expected ~35–55% reduction in
+worker input on the next hunt, to be validated by measurement. The planner
+digest (B) and the structured worker→planner deltas (O2) remain worthwhile for
+decision quality and are deferred to a later phase, not dropped.
+
+Note: creating the LLM profile makes DB config take precedence over the
+`ARTEX_LLM_*` env — manage the model via the UI/API (or delete the profile) from
+here on.
+
+## Phases 3–6 — planned
 
 Kept short here; each gets its own detail section when it starts.
 
-- **Phase 2 — digest + deltas (B).** The planner reads a compact derived state
-  and structured per-round worker deltas instead of the whole blackboard. The
-  single biggest token reduction, and the orchestration communication fix in one
-  build.
 - **Phase 3 — alternative nodes + VoI (C + D).** The frontier becomes a scored
   queue; each finding's own "not tested / requires X" is parsed into an explicit
   escalation node and ranked by VoI, so chain-completion (quality) and
@@ -149,3 +180,4 @@ Kept short here; each gets its own detail section when it starts.
 |---|---|
 | 2026-12-25 | Phase 0 shipped (`841efe8`); roadmap documented; Phase 1 started |
 | 2026-12-25 | Phase 1 shipped: pgvector on Postgres, local TEI embedder (bge-base-en-v1.5), `node_embeddings` (migration 0028), embedding loop + observe-only near-duplicate detection (`ac0aa19`) |
+| 2026-12-25 | Phase 2 re-targeted after measurement (workers ~71% vs planner ~26% of input, ~95% cache-read): worker `max_turns` 0→80 and `context_window_k` 200→100, both config-only/reversible on the live VPS. Planner digest deferred. |
