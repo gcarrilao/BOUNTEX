@@ -6,8 +6,26 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 )
+
+// Task chat-autonomy modes (Task.Mode).
+const (
+	TaskModeManual        = "manual"         // chatting never resumes a paused/completed scan
+	TaskModeSemiAutomatic = "semi_automatic" // a chat turn revives the task (pre-Mode behaviour)
+)
+
+// NormalizeTaskMode coerces an operator-supplied mode to a known value,
+// defaulting to manual. A few friendly spellings map to semi_automatic.
+func NormalizeTaskMode(m string) string {
+	switch strings.ToLower(strings.TrimSpace(m)) {
+	case "semi_automatic", "semi-automatic", "semiautomatic", "semi":
+		return TaskModeSemiAutomatic
+	default:
+		return TaskModeManual
+	}
+}
 
 // Task is a row in the task registry (1:1 with an exploration).
 type Task struct {
@@ -59,6 +77,13 @@ type Task struct {
 	// PostExploitation allows escalating a confirmed vulnerability (SQLi→RCE,
 	// bulk extraction, pivoting, persistence). false (default) = prove and stop.
 	PostExploitation bool `json:"post_exploitation"`
+	// Mode is the chat-autonomy dial. "manual" (default): talking to the task's
+	// main agent never resumes a paused/completed scan — it can still dispatch a
+	// bounded one-off worker (add_intent) that returns a result, but the paused
+	// planner/intents are NOT renewed. "semi_automatic": a chat turn revives the
+	// task into autonomous planning, the pre-Mode behaviour. It does not change
+	// how a task runs autonomously from launch; it only gates chat-driven revival.
+	Mode string `json:"mode"`
 	// CoverageEnabled is the master switch of the "asset coverage" feature (default true). When false:
 	// do not compute/show test coverage, do not auto-accumulate task_scope (source=auto), do not open
 	// add_task_scope/list_untested_assets to the agent, and do not inject the coverage block into the
@@ -186,6 +211,9 @@ type TaskCreateOptions struct {
 	TargetGate *bool
 	// PostExploitation enables post-exploitation; nil = off.
 	PostExploitation *bool
+	// Mode is the chat-autonomy dial ("manual" default, or "semi_automatic").
+	// Empty normalizes to "manual". See Task.Mode.
+	Mode string
 	// CompanyScopeByAgent marks CompanyIDs supplied by an LLM orchestration tool
 	// (spawn_task) rather than an authenticated operator, leaving task_scope
 	// approved_by_operator=false (coverage-only) to prevent scope drift.
@@ -278,10 +306,11 @@ VALUES ($1, 'fact', $2, 0, 'origin', 'system')`, expID, string(originPayload)); 
 		t.TargetGate = hasScope
 	}
 	t.PostExploitation = opts.PostExploitation != nil && *opts.PostExploitation
+	t.Mode = NormalizeTaskMode(opts.Mode)
 	if err := tx.QueryRow(`
-INSERT INTO tasks(name, category_id, description, goal, exploration_id, llm_profile_id, active_llm_profile_id, timeout_seconds, plan_heartbeat_seconds, plan_quiet_mode, coverage_enabled, llm_rotate, target_gate, target_gate_opt_out, post_exploitation)
-VALUES ($1,$2,$3,$4,$5,$6,$6,$7,$8,$9,$10,$11,$12,$13,$14)
-RETURNING id, status, paused, created_at`, opts.Name, opts.CategoryID, description, goal, expID, active, opts.TimeoutSeconds, opts.PlanHeartbeatSeconds, quietMode, coverageEnabled, rotate, t.TargetGate, targetGateOptOut, t.PostExploitation).Scan(&t.ID, &t.Status, &t.Paused, &t.CreatedAt); err != nil {
+INSERT INTO tasks(name, category_id, description, goal, exploration_id, llm_profile_id, active_llm_profile_id, timeout_seconds, plan_heartbeat_seconds, plan_quiet_mode, coverage_enabled, llm_rotate, target_gate, target_gate_opt_out, post_exploitation, mode)
+VALUES ($1,$2,$3,$4,$5,$6,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+RETURNING id, status, paused, created_at`, opts.Name, opts.CategoryID, description, goal, expID, active, opts.TimeoutSeconds, opts.PlanHeartbeatSeconds, quietMode, coverageEnabled, rotate, t.TargetGate, targetGateOptOut, t.PostExploitation, t.Mode).Scan(&t.ID, &t.Status, &t.Paused, &t.CreatedAt); err != nil {
 		return nil, err
 	}
 	if err := insertTaskRelations(tx, t.ID, opts.SourceTaskIDs); err != nil {
@@ -401,11 +430,11 @@ func insertTaskLLMProfiles(tx *sql.Tx, taskID int64, profileIDs []int64) error {
 
 const taskCols = `id, COALESCE(name,''), category_id,
 COALESCE((SELECT category.name FROM task_categories category WHERE category.id=tasks.category_id),''),
-description, goal, exploration_id, status, paused, queued, queued_at, COALESCE(queue_mode,''), llm_profile_id, active_llm_profile_id, COALESCE(parent_ref,''), pinned_at, created_at, completed_at, COALESCE(timeout_seconds,0), COALESCE(plan_heartbeat_seconds,300), COALESCE(plan_quiet_mode,true), COALESCE(coverage_enabled,true), COALESCE(llm_rotate,false), first_run_at, deadline_at, target_gate, post_exploitation`
+description, goal, exploration_id, status, paused, queued, queued_at, COALESCE(queue_mode,''), llm_profile_id, active_llm_profile_id, COALESCE(parent_ref,''), pinned_at, created_at, completed_at, COALESCE(timeout_seconds,0), COALESCE(plan_heartbeat_seconds,300), COALESCE(plan_quiet_mode,true), COALESCE(coverage_enabled,true), COALESCE(llm_rotate,false), first_run_at, deadline_at, target_gate, post_exploitation, COALESCE(mode,'manual')`
 
 func scanTask(sc interface{ Scan(...any) error }) (*Task, error) {
 	var t Task
-	if err := sc.Scan(&t.ID, &t.Name, &t.CategoryID, &t.CategoryName, &t.Description, &t.Goal, &t.ExplorationID, &t.Status, &t.Paused, &t.Queued, &t.QueuedAt, &t.QueueMode, &t.LLMProfileID, &t.ActiveLLMProfileID, &t.ParentRef, &t.PinnedAt, &t.CreatedAt, &t.CompletedAt, &t.TimeoutSeconds, &t.PlanHeartbeatSeconds, &t.PlanQuietMode, &t.CoverageEnabled, &t.LLMRotate, &t.FirstRunAt, &t.DeadlineAt, &t.TargetGate, &t.PostExploitation); err != nil {
+	if err := sc.Scan(&t.ID, &t.Name, &t.CategoryID, &t.CategoryName, &t.Description, &t.Goal, &t.ExplorationID, &t.Status, &t.Paused, &t.Queued, &t.QueuedAt, &t.QueueMode, &t.LLMProfileID, &t.ActiveLLMProfileID, &t.ParentRef, &t.PinnedAt, &t.CreatedAt, &t.CompletedAt, &t.TimeoutSeconds, &t.PlanHeartbeatSeconds, &t.PlanQuietMode, &t.CoverageEnabled, &t.LLMRotate, &t.FirstRunAt, &t.DeadlineAt, &t.TargetGate, &t.PostExploitation, &t.Mode); err != nil {
 		return nil, err
 	}
 	t.Pinned = t.PinnedAt != nil
@@ -455,6 +484,9 @@ type TaskPatch struct {
 	TargetGate *bool
 	// PostExploitation flips the per-task post-exploitation switch; nil = leave unchanged.
 	PostExploitation *bool
+	// Mode sets the chat-autonomy dial ("manual" | "semi_automatic"); nil = leave
+	// unchanged. The caller normalizes the value (NormalizeTaskMode) before here.
+	Mode *string
 }
 
 // UpdateTask applies a partial task name/pin mutation and returns the updated row.
@@ -470,10 +502,11 @@ func (d *DB) UpdateTask(id int64, patch TaskPatch) (*Task, error) {
 	plan_quiet_mode = CASE WHEN $5::boolean THEN $6 ELSE plan_quiet_mode END,
 	target_gate = CASE WHEN $7::boolean THEN $8 ELSE target_gate END,
 	target_gate_opt_out = CASE WHEN $7::boolean THEN (NOT $8) ELSE target_gate_opt_out END,
-	post_exploitation = CASE WHEN $9::boolean THEN $10 ELSE post_exploitation END
+	post_exploitation = CASE WHEN $9::boolean THEN $10 ELSE post_exploitation END,
+	mode = CASE WHEN $11::boolean THEN $12 ELSE mode END
 WHERE id=$1 AND deleted_at IS NULL
 RETURNING `+taskCols, id, patch.Name != nil, patch.Name, patch.Pinned, patch.PlanQuietMode != nil, patch.PlanQuietMode, patch.TargetGate != nil, patch.TargetGate,
-		patch.PostExploitation != nil, patch.PostExploitation))
+		patch.PostExploitation != nil, patch.PostExploitation, patch.Mode != nil, patch.Mode))
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

@@ -30,6 +30,7 @@ func (s *Server) updateTaskMetadata(w http.ResponseWriter, r *http.Request) {
 		PlanQuietMode *bool   `json:"plan_quiet_mode"`
 		TargetGate    *bool   `json:"target_gate"`
 		PostExploit   *bool   `json:"post_exploitation"`
+		Mode          *string `json:"mode"` // "manual" | "semi_automatic"
 	}
 	if err := decode(w, r, &request); err != nil {
 		var tooLarge *http.MaxBytesError
@@ -40,9 +41,13 @@ func (s *Server) updateTaskMetadata(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if request.Name == nil && request.Pinned == nil && request.PlanQuietMode == nil && request.TargetGate == nil && request.PostExploit == nil {
-		writeErr(w, http.StatusBadRequest, "at least one of name, pinned, plan_quiet_mode, target_gate or post_exploitation must be provided")
+	if request.Name == nil && request.Pinned == nil && request.PlanQuietMode == nil && request.TargetGate == nil && request.PostExploit == nil && request.Mode == nil {
+		writeErr(w, http.StatusBadRequest, "at least one of name, pinned, plan_quiet_mode, target_gate, post_exploitation or mode must be provided")
 		return
+	}
+	if request.Mode != nil {
+		normalized := db.NormalizeTaskMode(*request.Mode)
+		request.Mode = &normalized
 	}
 	if request.Name != nil {
 		name := strings.TrimSpace(*request.Name)
@@ -56,7 +61,7 @@ func (s *Server) updateTaskMetadata(w http.ResponseWriter, r *http.Request) {
 		}
 		request.Name = &name
 	}
-	task, err := s.m.UpdateTaskMetadata(taskID, db.TaskPatch{Name: request.Name, Pinned: request.Pinned, PlanQuietMode: request.PlanQuietMode, TargetGate: request.TargetGate, PostExploitation: request.PostExploit})
+	task, err := s.m.UpdateTaskMetadata(taskID, db.TaskPatch{Name: request.Name, Pinned: request.Pinned, PlanQuietMode: request.PlanQuietMode, TargetGate: request.TargetGate, PostExploitation: request.PostExploit, Mode: request.Mode})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return

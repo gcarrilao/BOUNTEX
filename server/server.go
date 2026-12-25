@@ -1956,6 +1956,7 @@ type createTaskReq struct {
 	PlanHeartbeatSeconds int      `json:"plan_heartbeat_seconds"`      // planner heartbeat interval (seconds); 0/omitted = default 600 (10min); floor = default = 600, lower values are raised to 600
 	PlanQuietMode        *bool    `json:"plan_quiet_mode,omitempty"`   // planner quiet-mode switch (#86); omitted = default on; false = edge rounds always plan
 	PostExploitation     *bool    `json:"post_exploitation,omitempty"` // allow escalating confirmed vulns (SQLi→RCE, bulk extraction, pivoting); omitted = off
+	Mode                 string   `json:"mode,omitempty"`              // chat-autonomy dial: "manual" (default) | "semi_automatic"; gates whether a chat turn revives a paused/completed scan
 	TargetGate           *bool    `json:"target_gate,omitempty"`       // approval gate for asset targets; omitted/null defaults ON for scoped tasks (company_ids or intercept_rules) and OFF otherwise; pass false to explicitly opt out
 	SeedFirstIntent      *bool    `json:"seed_first_intent,omitempty"` // issue one seed intent at creation (content = description + goal) so a worker can start right away without waiting for the first planner round; omitted/null = default off, the standard plan-then-execute flow. Pass true explicitly to enable (for CTF tasks often solved in one work, this skips the pre-start planner round).
 	CoverageEnabled      *bool    `json:"coverage_enabled,omitempty"`  // asset coverage feature; omitted/null = default on (true). false = disables coverage calculation/display/auto-accumulated scope + hides add_task_scope/list_untested_assets. company links are unaffected.
@@ -2039,6 +2040,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		LLMRotate:        req.LLMRotate,
 		TargetGate:       req.TargetGate,
 		PostExploitation: req.PostExploitation,
+		Mode:             req.Mode,
 	})
 	if err != nil {
 		if errors.Is(err, db.ErrTaskCategoryInvalid) || errors.Is(err, db.ErrTaskCategoryNotFound) {
@@ -4744,7 +4746,17 @@ func (s *Server) startTaskChat(t *Task, turn taskChatTurn) (mode, reply string, 
 				s.engine.emitActivity(t, rec)
 			}
 			maTaskID, _ := strconv.ParseInt(t.ID, 10, 64)
-			resume := func() { s.reviveTask(t) } // an operator turn in the chat adds a goal → resumes the task like the console; the admission guards still refuse a settling or budget-exhausted task
+			// Chat-autonomy dial (Task.Mode): in "manual" (default) a chat turn never
+			// resumes a paused/completed scan — the main agent can still dispatch a
+			// bounded one-off worker (add_intent) that returns a result, but set_goals'
+			// auto-revive is suppressed so the paused planner and its paused intents are
+			// NOT renewed. Only "semi_automatic" revives the task like the console (the
+			// admission guards still refuse a settling or budget-exhausted task).
+			resume := func() {
+				if db.NormalizeTaskMode(t.Mode) == db.TaskModeSemiAutomatic {
+					s.reviveTask(t)
+				}
+			}
 			// Splice the list of [absolute paths] of uploaded attachments into the message sent to the agent; it uses them to open files via Read/Bash.
 			// mainDir = the main agent's run directory (its CWD, tasks/<id>/main), the same call as chatUpload's target dir and the agent itself.
 			mainDir := agent.EnsureRunDir(s.m.dir, maTaskID, 0)

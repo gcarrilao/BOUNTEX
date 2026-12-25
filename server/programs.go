@@ -295,6 +295,7 @@ func (s *Server) launchProgramTask(w http.ResponseWriter, r *http.Request) {
 		Description      string `json:"description"`
 		PostExploitation *bool  `json:"post_exploitation,omitempty"`
 		TargetGate       *bool  `json:"target_gate,omitempty"`
+		Mode             string `json:"mode,omitempty"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 		writeErr(w, 400, "bad json: "+err.Error())
@@ -313,6 +314,9 @@ func (s *Server) launchProgramTask(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.TargetGate != nil {
 		body["target_gate"] = *req.TargetGate
+	}
+	if strings.TrimSpace(req.Mode) != "" {
+		body["mode"] = req.Mode
 	}
 	b, _ := json.Marshal(body)
 	inner := httptest.NewRequest(http.MethodPost, "/api/tasks", bytes.NewReader(b)).WithContext(r.Context())

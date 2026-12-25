@@ -42,7 +42,7 @@ func (s *Server) mcpTools() []mcpTool {
 				}
 				var rows []map[string]any
 				for _, t := range asSlice(asMap(out)["tasks"]) {
-					rows = append(rows, pick(asMap(t), "id", "name", "status", "paused", "queued", "goals_met", "goals_total", "in_flight", "findings", "target_gate", "post_exploitation", "last_activity_unix"))
+					rows = append(rows, pick(asMap(t), "id", "name", "status", "paused", "queued", "goals_met", "goals_total", "in_flight", "findings", "target_gate", "post_exploitation", "mode", "last_activity_unix"))
 				}
 				return map[string]any{"tasks": rows}, nil
 			},
@@ -90,6 +90,7 @@ func (s *Server) mcpTools() []mcpTool {
 				"company_ids":       map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "companies to link (their scope applies)"},
 				"target_gate":       sProp("boolean", "ask the operator before each new host:port (default on for scoped tasks)"),
 				"post_exploitation": sProp("boolean", "allow escalating confirmed vulns (SQLi→RCE, bulk extraction, pivoting). Default false: prove and stop"),
+				"mode":              sProp("string", "chat-autonomy dial: 'manual' (default) = talking to the task never resumes a paused/completed scan (it can still dispatch a bounded one-off worker); 'semi_automatic' = a chat turn revives the task into autonomous planning"),
 			}, "description", "goal"),
 			Call: func(ctx context.Context, api mcpAPI, args map[string]any) (any, error) {
 				body := map[string]any{"name": argStr(args, "name"), "description": argStr(args, "description"), "goal": argStr(args, "goal")}
@@ -104,12 +105,15 @@ func (s *Server) mcpTools() []mcpTool {
 						body[k] = v
 					}
 				}
+				if v := argStr(args, "mode"); v != "" {
+					body["mode"] = v
+				}
 				created, err := mcpCall(ctx, api, http.MethodPost, "/api/tasks", nil, body)
 				if err != nil {
 					return nil, err
 				}
 				id := fmt.Sprint(asMap(created)["id"])
-				out := map[string]any{"task": pick(asMap(created), "id", "name", "status", "target_gate", "post_exploitation")}
+				out := map[string]any{"task": pick(asMap(created), "id", "name", "status", "target_gate", "post_exploitation", "mode")}
 				var scopeResults []map[string]any
 				for _, e := range asSlice(args["scope"]) {
 					em := asMap(e)
@@ -143,10 +147,11 @@ func (s *Server) mcpTools() []mcpTool {
 		},
 		{
 			Name:        "task_update",
-			Description: "Change a running task's settings: target_gate (per host:port approvals), post_exploitation (allow escalation beyond proof; default off), plan_quiet_mode, name, pinned.",
+			Description: "Change a running task's settings: target_gate (per host:port approvals), post_exploitation (allow escalation beyond proof; default off), mode (manual|semi_automatic chat dial), plan_quiet_mode, name, pinned.",
 			Schema: mcpObj(map[string]any{"task_id": taskID, "target_gate": sProp("boolean", "approval gate for new targets"),
 				"plan_quiet_mode":   sProp("boolean", "suppress redundant planning rounds"),
 				"post_exploitation": sProp("boolean", "allow escalating confirmed vulns beyond proof"), "name": sProp("string", "new name"),
+				"mode":   sProp("string", "chat-autonomy dial: 'manual' = talking never resumes a paused/completed scan; 'semi_automatic' = a chat turn revives it"),
 				"pinned": sProp("boolean", "pin in the task list")}, "task_id"),
 			Call: func(ctx context.Context, api mcpAPI, args map[string]any) (any, error) {
 				id, err := argID(args, "task_id")
@@ -162,6 +167,9 @@ func (s *Server) mcpTools() []mcpTool {
 				if v := argStr(args, "name"); v != "" {
 					body["name"] = v
 				}
+				if v := argStr(args, "mode"); v != "" {
+					body["mode"] = v
+				}
 				if len(body) == 0 {
 					return nil, mcpErrf("nothing to update")
 				}
@@ -169,7 +177,7 @@ func (s *Server) mcpTools() []mcpTool {
 				if err != nil {
 					return nil, err
 				}
-				return pick(asMap(out), "id", "name", "status", "target_gate", "post_exploitation", "plan_quiet_mode", "pinned"), nil
+				return pick(asMap(out), "id", "name", "status", "target_gate", "post_exploitation", "mode", "plan_quiet_mode", "pinned"), nil
 			},
 		},
 		{
@@ -651,6 +659,7 @@ func (s *Server) mcpTools() []mcpTool {
 				"name":              sProp("string", "short task name"),
 				"description":       sProp("string", "optional background; default names the program and its scope"),
 				"post_exploitation": sProp("boolean", "allow escalating confirmed vulns; default false"),
+				"mode":              sProp("string", "chat-autonomy dial: 'manual' (default) = talking never resumes a paused/completed scan; 'semi_automatic' = a chat turn revives it"),
 			}, "id", "goal"),
 			Call: func(ctx context.Context, api mcpAPI, args map[string]any) (any, error) {
 				id, err := argID(args, "id")
@@ -660,6 +669,9 @@ func (s *Server) mcpTools() []mcpTool {
 				body := map[string]any{"goal": argStr(args, "goal"), "name": argStr(args, "name"), "description": argStr(args, "description")}
 				if v, ok := argBool(args, "post_exploitation"); ok {
 					body["post_exploitation"] = v
+				}
+				if v := argStr(args, "mode"); v != "" {
+					body["mode"] = v
 				}
 				return mcpCall(ctx, api, http.MethodPost, "/api/programs/"+url.PathEscape(id)+"/tasks", nil, body)
 			},
