@@ -27,18 +27,17 @@ services:
 
   embedder:
     # Local text-embedding model (Phase 1 of the self-improvement roadmap).
-    # Serves embeddings for semantic dedup and, later, value-of-information and
-    # cross-task memory retrieval. Bound to the internal docker network only (no
-    # host port published), so target-derived text never leaves the host. artex
-    # reaches it at http://embedder:11434.
-    image: ollama/ollama@sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5
+    # Hugging Face text-embeddings-inference serving BAAI/bge-base-en-v1.5
+    # (768-dim), optimized for fast CPU embedding (~0.15s vs ~6.7s on Ollama).
+    # Serves semantic dedup and, later, value-of-information and cross-task
+    # memory retrieval. Bound to the internal docker network only (no host port
+    # published), so target-derived text never leaves the host. artex reaches it
+    # at http://embedder:80. Readiness is handled by the embedding loop via TEI's
+    # /health; the image has no shell for a compose healthcheck.
+    image: ghcr.io/huggingface/text-embeddings-inference@sha256:22eac176ead3eb7008c672123b05331347e1a86661a7f27f3f6550dbe31ff96c
+    command: ["--model-id", "BAAI/bge-base-en-v1.5"]
     volumes:
-      - ollama:/root/.ollama
-    healthcheck:
-      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 15
+      - tei_cache:/data
     restart: unless-stopped
 
   artex:
@@ -190,4 +189,4 @@ networks:
 
 volumes:
   pgdata:
-  ollama:
+  tei_cache:
