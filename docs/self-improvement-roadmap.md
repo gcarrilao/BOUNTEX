@@ -44,7 +44,7 @@ primitives the earlier ones add.
 | Phase | What | Status |
 |---|---|---|
 | **0** | Quick wins: findings_list projection fix; wake the RSI lesson loop; enable the concurrency cap | ✅ shipped |
-| **1** | Primitive **A** — pgvector + a local embedder; first payoff = near-duplicate detection on fact/hypothesis creation | 🚧 in progress |
+| **1** | Primitive **A** — pgvector + a local embedder; first payoff = near-duplicate detection | ✅ shipped |
 | **2** | Primitive **B** — planner-state digest + structured deltas (the biggest token win) | planned |
 | **3** | **C + D** — untried-alternative nodes + VoI priority (quality × efficiency convergence keystone) | planned |
 | **4** | **O1 + O3** — in-flight work registry + bounded volunteer dispatch (kills redundant parallel directions) | planned |
@@ -80,7 +80,7 @@ Commit `841efe8` on `main`, deployed to the VPS 2026-12-25.
 
 ---
 
-## Phase 1 — pgvector (in progress)
+## Phase 1 — pgvector (shipped)
 
 The keystone primitive. Everything semantic in later phases (dedup, VoI novelty,
 in-flight registry, cross-task/program memory) reads the same embeddings.
@@ -88,27 +88,32 @@ in-flight registry, cross-task/program memory) reads the same embeddings.
 ### Decisions
 
 - **Postgres image.** The stack runs stock `postgres:16-alpine`, which has no
-  pgvector. Switch to **`pgvector/pgvector:pg16`** and `CREATE EXTENSION vector`.
-  The PG16 data directory is compatible across the base-image change; a
-  `pg_dump` backup is taken first and the previous image is the rollback.
+  pgvector. Rather than switch to the Debian-based `pgvector/pgvector` image
+  (which changes the data directory's locale provider musl→glibc), pgvector is
+  compiled from source onto the same pinned alpine base (`Dockerfile.postgres`,
+  `with_llvm=no`). The existing pgdata volume stays valid in place; a `pg_dump`
+  backup is taken first regardless.
 - **Embedder: local, not an external API.** Facts and findings carry target
   data (endpoints, PoCs). Sending that to a third-party embedding API would
   cross the project rule that target data never leaves the host. The embedder
-  therefore runs **locally** on the VPS in its own localhost-only container
-  (starting point: `nomic-embed-text`, 768-dim, ~280 MB; RAM headroom is
-  ample). No target text leaves the box.
+  runs **locally** on the VPS in a localhost-only container. Ollama was tried
+  first but embedded at ~6.7 s/call on the shared CPU; it was replaced with
+  Hugging Face text-embeddings-inference serving `BAAI/bge-base-en-v1.5`
+  (768-dim, ~0.15 s/call, 653 MB image). No target text leaves the box.
 
-### Build
+### Build (done)
 
-1. Infra: pgvector image swap (with backup) + a local embedder container, both
-   bound to localhost.
-2. Schema: a migration adding per-node embeddings (`vector(768)`) with an HNSW
-   index, keyed by exploration node.
-3. Code: a Go embedding client that calls the local embedder; embed `fact` and
-   `hypothesis` nodes on write, plus a backfill for existing nodes.
-4. First payoff: **near-duplicate detection** when a fact/hypothesis is created,
-   validated against a hunt's known duplicate hypotheses (task 27). This proves
-   the primitive end to end before later phases ride on it.
+1. Infra: pgvector compiled onto the pinned Postgres image; a local TEI embedder
+   container, both bound to the internal docker network only.
+2. Schema (migration 0028): a `node_embeddings` side table (`vector(768)`, HNSW
+   cosine index) keyed by exploration node.
+3. Code: a Go embedding client (`embed` package) over TEI; a global, best-effort
+   loop that backfills and keeps up with `fact`/`intent` node embeddings and
+   logs near-duplicates. Dedup is observe-only (`ARTEX_DEDUP_MODE=log`): nothing
+   drops or mutates a node.
+4. First payoff, verified: near-duplicate detection surfaced a hunt's triplicated
+   fact (the same verdict recorded three times, cosine 0.97–0.99), the redundancy
+   the efficiency pass flagged. The embedding backfill drains in the background.
 
 ---
 
@@ -143,3 +148,4 @@ Kept short here; each gets its own detail section when it starts.
 | Date | Change |
 |---|---|
 | 2026-12-25 | Phase 0 shipped (`841efe8`); roadmap documented; Phase 1 started |
+| 2026-12-25 | Phase 1 shipped: pgvector on Postgres, local TEI embedder (bge-base-en-v1.5), `node_embeddings` (migration 0028), embedding loop + observe-only near-duplicate detection (`ac0aa19`) |
