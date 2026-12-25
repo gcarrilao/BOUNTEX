@@ -170,17 +170,20 @@ func extractLessonsForTaskQ(ctx context.Context, q sqlExecQuerier, taskID int64)
 	// failed or stopped retest can carry a staged verdict that never finished.
 	// Buffer rows before writing so a single-connection *sql.Tx is never busy.
 	type findingRow struct {
-		findingID int64
-		vulnclass string
-		name      string
-		summary   string
-		severity  string
-		status    string
-		retestID  int64
-		verdict   string
+		findingID    int64
+		vulnclass    string
+		name         string
+		summary      string
+		severity     string
+		status       string
+		verification string
+		poeLevel     int
+		retestID     int64
+		verdict      string
 	}
 	rows, err := q.QueryContext(ctx, `
 		SELECT f.id, f.vulnclass, f.name, f.summary, f.severity, f.status,
+		       COALESCE(f.verification_status,'unverified'), COALESCE(f.poe_level,0),
 		       COALESCE(r.id,0), COALESCE(r.verdict,'')
 		FROM findings f
 		LEFT JOIN LATERAL (
@@ -196,7 +199,7 @@ func extractLessonsForTaskQ(ctx context.Context, q sqlExecQuerier, taskID int64)
 	var findings []findingRow
 	for rows.Next() {
 		var fr findingRow
-		if err := rows.Scan(&fr.findingID, &fr.vulnclass, &fr.name, &fr.summary, &fr.severity, &fr.status, &fr.retestID, &fr.verdict); err != nil {
+		if err := rows.Scan(&fr.findingID, &fr.vulnclass, &fr.name, &fr.summary, &fr.severity, &fr.status, &fr.verification, &fr.poeLevel, &fr.retestID, &fr.verdict); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -212,6 +215,11 @@ func extractLessonsForTaskQ(ctx context.Context, q sqlExecQuerier, taskID int64)
 	for _, fr := range findings {
 		findingID, vulnclass, name, summary, severity, status, retestID, verdict :=
 			fr.findingID, fr.vulnclass, fr.name, fr.summary, fr.severity, fr.status, fr.retestID, fr.verdict
+		// A finding the agent itself proved with bound evidence (verification_status
+		// =verified, or poe_level>=3) is a real outcome even before an operator triages
+		// it to confirmed — otherwise the lesson loop stays dormant while every finding
+		// sits at status=pending. Treat it as a positive disposition for extraction.
+		agentVerified := fr.verification == "verified" || fr.poeLevel >= 3
 		cue := lessonText(vulnclass, lessonCueMax)
 		if cue == "" {
 			cue = lessonText(name, lessonCueMax)
@@ -226,7 +234,7 @@ func extractLessonsForTaskQ(ctx context.Context, q sqlExecQuerier, taskID int64)
 		if label == "" {
 			label = "a confirmed issue"
 		}
-		sourceDetail := fmt.Sprintf("finding #%d status=%s severity=%s", findingID, status, severity)
+		sourceDetail := fmt.Sprintf("finding #%d status=%s severity=%s verification=%s poe=%d", findingID, status, severity, fr.verification, fr.poeLevel)
 
 		add := func(kind, action, sourceKind string, sourceID int64, detail string) error {
 			action = lessonText(action, lessonActionMax)
@@ -250,8 +258,9 @@ func extractLessonsForTaskQ(ctx context.Context, q sqlExecQuerier, taskID int64)
 			return nil
 		}
 
-		switch status {
-		case "confirmed", "resolved", "fixed":
+		negativeDisposition := status == "false_positive" || status == "duplicate" || status == "ignored" || status == "risk_accepted"
+		switch {
+		case (status == "confirmed" || status == "resolved" || status == "fixed" || agentVerified) && !negativeDisposition:
 			if write {
 				if err := add("positive", "Confirmed "+cue+": "+label, "finding", findingID, sourceDetail); err != nil {
 					return 0, err
@@ -273,7 +282,7 @@ func extractLessonsForTaskQ(ctx context.Context, q sqlExecQuerier, taskID int64)
 			if err := retractLessonEvidenceQ(ctx, q, "finding", findingID, "negative", ""); err != nil {
 				return 0, err
 			}
-		case "false_positive", "duplicate", "ignored", "risk_accepted":
+		case negativeDisposition:
 			// The action text names the status, so a change inside this group is a
 			// different lesson. Withdraw this finding from every negative lesson
 			// with another action, and leave lessons with this action alone so an
