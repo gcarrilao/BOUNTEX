@@ -430,6 +430,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	s.restoreTaskRuntimes()
 	go s.reconcileConcurrency()
 	go s.reconProvisionLoop(ctx) // auto-create programs from the recon pipeline
+	go s.embeddingLoop(ctx)      // embed fact/intent nodes (pgvector) + detect near-duplicates
 	s.startTaskArchiveWorker()
 	s.wireInterceptReviewer() // LLM fallback approval: commands that hit no interception rule go to the model for judgment
 	return s
