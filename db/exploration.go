@@ -304,6 +304,18 @@ func (s *ExplorationStore) AddGoal(payload map[string]any, origin string) (int64
 	return s.AddNode("goal", payload, 0, "open", origin, nil)
 }
 
+// AddLead writes an escalation-lead node (state open): an untested or blocked path
+// a worker leaves behind (record_lead) so the planner's frontier is not re-derived
+// from fact/finding prose each round, and no lead is silently dropped out of the
+// windowed overview (Phase 3 C; gated by ARTEX_LEADS_ENABLED at the tool layer).
+// anchors are asset ids; lineage (derived_from) is linked separately by the caller.
+func (s *ExplorationStore) AddLead(payload map[string]any, anchors []int64, origin string) (int64, error) {
+	if origin == "" {
+		origin = "worker"
+	}
+	return s.AddNode(KindLead, payload, 0, "open", origin, anchors)
+}
+
 // OriginFactID returns this exploration's root fact id — the KindFact node with
 // state='origin' seeded at task creation (the task root). Every intent traces
 // back to it. Returns 0 (no error) when none exists (legacy explorations created

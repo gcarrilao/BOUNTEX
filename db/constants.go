@@ -9,6 +9,7 @@ const (
 	KindFinding = "finding" // a confirmed vulnerability (report_finding), distinct from a fact
 	KindHint    = "hint"
 	KindDigest  = "digest" // a compressed fold of cold intents/facts (cold-digest-spec §1); lossless — members kept, restorable by id
+	KindLead    = "lead"   // an untested/blocked escalation lead a worker leaves behind, so the planner's frontier stops being re-derived from fact/finding prose (Phase 3 C; gated by ARTEX_LEADS_ENABLED)
 )
 
 // Digest node states (kind='digest'). A digest is 'active' while it renders in

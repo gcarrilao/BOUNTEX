@@ -439,6 +439,21 @@ func cachePrefixEnabled() bool {
 	return false
 }
 
+// LeadsEnv opts into Phase 3 C: workers record untested/blocked escalation leads
+// (record_lead → kind='lead' nodes), and the planner's graph overview surfaces the
+// open ones so a lead is not re-derived from fact/finding prose each round nor
+// dropped out of the windowed view. Off by default: when unset/false, no lead tool
+// is given to workers and no leads section is rendered — behavior is unchanged.
+const LeadsEnv = "ARTEX_LEADS_ENABLED"
+
+func leadsEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(LeadsEnv))) {
+	case "1", "true", "on", "yes":
+		return true
+	}
+	return false
+}
+
 // workerSystemParts splits workerSystem at the first per-intent volatile
 // segment (workerArtifactSpec(runDir)) without reordering any text:
 //   - staticPart  = body + untrustedContentTail + workerTrafficBlock

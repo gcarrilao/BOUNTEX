@@ -558,6 +558,23 @@ func (t *ToolSet) graphOverviewDataFor(ctx context.Context, planning bool) map[s
 		hsum = append(hsum, hint)
 	}
 	out["hints"] = hsum
+	// leads (Phase 3 C, gated by ARTEX_LEADS_ENABLED): open escalation leads workers
+	// left behind (record_lead), surfaced every round so the planner acts on them
+	// instead of re-deriving the frontier from fact/finding prose — and so a lead is
+	// not dropped out of the windowed recent_facts/finding_list views.
+	if leadsEnabled() {
+		rawLeads, _ := t.ts.ListByKind(db.KindLead, 60)
+		leads := make([]map[string]any, 0, len(rawLeads))
+		for _, l := range rawLeads {
+			if l.State != "open" {
+				continue // only unresolved leads
+			}
+			var p map[string]any
+			_ = json.Unmarshal(l.Payload, &p)
+			leads = append(leads, map[string]any{"id": l.ID, "summary": p["summary"], "origin": l.Origin})
+		}
+		out["leads"] = leads
+	}
 	// lineage from the exploration edges: an intent's parents (what it
 	// derived_from — possibly several facts combined) and its yields (the
 	// facts/findings it produced). factFrom maps a fact → the intent that
@@ -1554,6 +1571,54 @@ func (t *ToolSet) addIntent() actool.CoreTool {
 				out["errors"] = errs
 			}
 			return jsonResult(out)
+		})
+}
+
+// recordLead (Phase 3 C, gated by ARTEX_LEADS_ENABLED): a worker files an untested
+// or blocked escalation lead it is leaving behind, so the planner's frontier is not
+// re-derived from fact/finding prose each round and the lead is not dropped out of
+// the windowed overview. It is a durable note, not a dispatched direction — the
+// planner decides whether to turn a lead into an intent.
+func (t *ToolSet) recordLead() actool.CoreTool {
+	return t.writeExpTool("record_lead", "Record an [untested or blocked escalation lead] you are leaving behind: a next step you did not take (ran out of budget, blocked by a WAF/deny window, needs another identity/capability, or an adjacent variant worth trying). Write one clear sentence: what to try + what it needs + why it could matter. This is a durable note the planner always sees — NOT a dispatched direction and NOT a fact (use record_fact for conclusions, report_finding for confirmed vulns). Use it at wrap-up for anything you could not finish, so it is not lost.",
+		obj(map[string]any{
+			"summary":    str("one sentence: the untested/blocked next step, what it requires, and why it could escalate"),
+			"intent_id":  idp("optional: the intent id this lead came out of (links the lead to its exploration direction)"),
+			"parent_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "optional fact/finding node ids this lead is grounded in (0/1/many)"},
+			"asset_ids":  map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "optional target asset ids this lead concerns (0/1/many)"},
+		}, "summary"),
+		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
+			var a struct {
+				Summary   string            `json:"summary"`
+				IntentID  json.RawMessage   `json:"intent_id"`
+				ParentIDs []json.RawMessage `json:"parent_ids"`
+				AssetIDs  []json.RawMessage `json:"asset_ids"`
+			}
+			_ = json.Unmarshal(in, &a)
+			if strings.TrimSpace(a.Summary) == "" {
+				return actool.Errorf("summary must not be empty"), nil
+			}
+			anchors := pidList(a.AssetIDs)
+			payload := map[string]any{"summary": strings.TrimSpace(a.Summary)}
+			if len(anchors) > 0 {
+				payload["asset_ids"] = anchors
+			}
+			id, err := t.ts.AddLead(payload, anchors, t.worker)
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			// Lineage: parent intent/fact/finding --derived_from--> lead, mirroring
+			// intent lineage so the lead's origin is navigable (and furnishes the
+			// derived_from/yields structure a later VoI ranker would need).
+			if ip := pid(a.IntentID); ip > 0 {
+				_ = t.ts.Link(ip, db.RelDerivedFrom, id)
+			}
+			for _, raw := range a.ParentIDs {
+				if p := pid(raw); p > 0 {
+					_ = t.ts.Link(p, db.RelDerivedFrom, id)
+				}
+			}
+			return actool.Text(fmt.Sprintf("lead recorded: %d", id)), nil
 		})
 }
 

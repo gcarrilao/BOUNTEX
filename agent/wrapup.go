@@ -105,15 +105,24 @@ func WrapupTurnsDefault(agentKey string) int {
 	return genericWrapupTurns
 }
 
+// leadWrapUpNudge (Phase 3 C, gated by ARTEX_LEADS_ENABLED) is appended to the
+// worker wrap-up so an untested/blocked escalation path is filed as a lead instead
+// of being left only in prose, where the planner's windowed views can drop it.
+const leadWrapUpNudge = " Also: for any next step you could NOT finish (blocked by a WAF/deny window, out of budget, needs another identity/capability, or an adjacent variant worth trying), call record_lead with one sentence — so the planner can pick it up and it is not lost."
+
 // resolveWrapup returns the effective wrap-up prompt: the DB override (if set and
-// non-empty) over the built-in default.
+// non-empty) over the built-in default, plus any gated nudges.
 func resolveWrapup(agentKey string) string {
+	base := WrapupDefault(agentKey)
 	if override := WrapupOverride(); override != nil {
 		if t, ok := override(agentKey); ok && strings.TrimSpace(t) != "" {
-			return t
+			base = t
 		}
 	}
-	return WrapupDefault(agentKey)
+	if agentKey == "worker" && leadsEnabled() {
+		base += leadWrapUpNudge
+	}
+	return base
 }
 
 // resolveWrapupTurns returns the effective wrap-up turn budget: a positive DB

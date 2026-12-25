@@ -720,7 +720,7 @@ func splitLines(s string) []string {
 
 // WorkerTools returns the tool set for a work agent.
 func (t *ToolSet) WorkerTools() []actool.CoreTool {
-	return []actool.CoreTool{
+	tools := []actool.CoreTool{
 		t.getIntentContext(),
 		// list_findings stays: check the task's confirmed findings before reporting, to
 		// avoid reporting the same finding twice.
@@ -794,6 +794,12 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		// worker only executes and writes back its single intent):
 		// list_facts / list_companies / list_worker_traces.
 	}
+	// record_lead (Phase 3 C): opt-in via ARTEX_LEADS_ENABLED. When off, the tool is
+	// not given to workers at all, so the worker's tool set is unchanged.
+	if leadsEnabled() {
+		tools = append(tools, t.recordLead())
+	}
+	return tools
 }
 
 // MainAgentTools returns the human-interface tool set.

@@ -152,14 +152,41 @@ Note: creating the LLM profile makes DB config take precedence over the
 `ARTEX_LLM_*` env — manage the model via the UI/API (or delete the profile) from
 here on.
 
-## Phases 3–6 — planned
+## Phase 3 part C — lead nodes (shipped, flag-gated, off by default)
+
+Grounding first established the key constraint: claiming is one SQL ordering
+(`ReadyFrontier`: `ORDER BY priority DESC, id ASC`), and `priority` is a live,
+planner-owned lever — so the VoI ranker (D) must *advise*, not overwrite, and is
+deferred. Part C, the higher-certainty win, is built: today "not tested /
+requires X / blocked by Y" lives only as prose in negative-result facts and
+findings, is never auto-requeued, and scrolls out of the planner's windowed
+views — so leads are silently dropped. C makes them first-class.
+
+What shipped (behind `ARTEX_LEADS_ENABLED`, **off by default** → behaviour
+byte-identical when unset):
+
+- a new node `kind='lead'` (states open/consumed/dismissed), added to the
+  `exploration_nodes` kind/state CHECKs (schema self-migrates at startup, same
+  pattern as `digest`); `db.KindLead`; `ExplorationStore.AddLead`.
+- a worker tool **`record_lead`** (summary + optional intent/parent/asset ids),
+  linking the lead `derived_from` its origin intent/finding — only given to
+  workers when the flag is on.
+- open leads surfaced as a `leads` section in the planner's `graph_overview`
+  every round (not windowed out).
+- a gated wrap-up nudge so a worker files blocked/untried paths at settlement.
+
+Deferred to a later phase: **D (VoI priority)** — to be *advisory* only (a
+`voi_score` the planner sees + a tiebreaker under equal priority, never an
+authoritative reorder), because the exploration/exploitation balance lives in
+the planner's prose judgement, not a rankable column. Of its four terms novelty
+(pgvector) and impact (severity/poe) have sources, cost is buildable from
+activity tokens, and hit_rate needs new instrumentation off the `yields` edges
+that C now produces.
+
+## Phases 4–6 — planned
 
 Kept short here; each gets its own detail section when it starts.
 
-- **Phase 3 — alternative nodes + VoI (C + D).** The frontier becomes a scored
-  queue; each finding's own "not tested / requires X" is parsed into an explicit
-  escalation node and ranked by VoI, so chain-completion (quality) and
-  frontier-dedup (efficiency) share one ranker.
 - **Phase 4 — in-flight registry + volunteer dispatch (O1 + O3).** Workers tag
   the region they are claiming (by embedding), see peers in flight and suppress
   overlap; a finishing worker seeds one or two VoI-gated follow-ups without
@@ -181,3 +208,4 @@ Kept short here; each gets its own detail section when it starts.
 | 2026-12-25 | Phase 0 shipped (`841efe8`); roadmap documented; Phase 1 started |
 | 2026-12-25 | Phase 1 shipped: pgvector on Postgres, local TEI embedder (bge-base-en-v1.5), `node_embeddings` (migration 0028), embedding loop + observe-only near-duplicate detection (`ac0aa19`) |
 | 2026-12-25 | Phase 2 re-targeted after measurement (workers ~71% vs planner ~26% of input, ~95% cache-read): worker `max_turns` 0→80 and `context_window_k` 200→100, both config-only/reversible on the live VPS. Planner digest deferred. |
+| 2026-12-25 | Phase 3 part C shipped (flag-gated `ARTEX_LEADS_ENABLED`, off by default): `kind='lead'` nodes + `record_lead` worker tool + `leads` section in the planner overview + wrap-up nudge. VoI ranker (D) deferred to advisory-only. |
