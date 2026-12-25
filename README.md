@@ -67,6 +67,23 @@ then stops. The loop repeats until `prove_goal` closes the task.
 
 → Diagrams and the engine loop: **[How it works](docs/guide.md#how-it-works)**.
 
+## Drive it from an MCP client
+
+BOUNTEX exposes its operator API as an **MCP server** at `/api/mcp-server`, so a client such as Claude Code
+can create and steer tasks, answer the agents' questions, decide approvals and read findings — the same
+actions as the console. Auth is **OAuth 2.1** (dynamic client registration + PKCE, with a long-lived refresh
+token): nothing to paste, no SSH tunnel to babysit.
+
+```bash
+claude mcp add --transport http bountex https://<your-bountex-host>/api/mcp-server
+# then, in the client:  /mcp → bountex → Authenticate  (approve once in the browser, console password)
+```
+
+If your instance sits behind mTLS or another client-cert gate, expose just these paths over plain HTTPS —
+the MCP endpoint stays protected by the OAuth token itself: `/.well-known/oauth-protected-resource`,
+`/.well-known/oauth-authorization-server`, `/oauth/`, `/api/mcp-server`, `/api/auth/login`, `/api/oauth/approve`.
+Set `ARTEX_TRUSTED_PROXIES` to your reverse proxy so the issued OAuth URLs resolve as `https`.
+
 ## Features at a glance
 
 | Area | What you get |
