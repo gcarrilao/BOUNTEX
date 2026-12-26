@@ -66,11 +66,19 @@ func exploitPolicyBlock(ts *db.ExplorationStore) string {
 			"keep changes reversible; record what you changed so it can be cleaned up."
 	}
 	return "\n\n[Post-exploitation: DISABLED for this task (highest priority, like an operation constraint)] " +
-		"Prove each vulnerability with the minimum needed to confirm it and its impact class, then stop and report it. " +
-		"Do NOT: escalate a confirmed bug into code/OS command execution (e.g. SQLi → COPY TO PROGRAM / xp_cmdshell / " +
-		"INTO OUTFILE, file write → webshell), open shells or reverse shells, read or write server files beyond a single " +
-		"harmless proof, extract data beyond one or two records that demonstrate access (no bulk dumps of users, orders " +
-		"or payment data), crack or reuse harvested credentials against other systems, pivot to internal hosts, or " +
-		"create persistence. Describe the escalation path in the report instead of executing it. Planner: do not create " +
-		"intents whose purpose is to weaponize, escalate or extract beyond proof of an already-confirmed finding."
+		"The cap is on dangerous weaponization, NOT on proving real impact. " +
+		"ALLOWED — demonstrate the full impact of non-code-execution findings: for authorization/IDOR/BOLA, " +
+		"business-logic, account-takeover and in-app privilege-escalation bugs, go beyond a single request to show the " +
+		"true blast radius. Access or modify another identity's objects, enumerate a handful of other resources to prove " +
+		"the access is systemic (not a one-off), and chain the flaw to its business consequence (e.g. take over the " +
+		"victim test account, change its email/password, read/alter its orders). Use your own registered test identities " +
+		"as the victims wherever possible; keep changes reversible and record what you changed. " +
+		"NEVER (hard cap, even with post-exploitation off): escalate into code/OS command execution (e.g. SQLi → " +
+		"COPY TO PROGRAM / xp_cmdshell / INTO OUTFILE, file write → webshell), open shells or reverse shells, read or " +
+		"write server files beyond a single harmless proof, bulk-exfiltrate data (no dumps of whole tables of users, " +
+		"orders or payment data — a few records to prove the pattern is enough), crack or reuse harvested credentials " +
+		"against other systems, pivot to internal hosts, or create persistence. Describe those escalation paths in the " +
+		"report instead of executing them. Planner: do not create intents whose purpose is code execution, persistence, " +
+		"destruction or bulk extraction; DO create intents that prove the full authorization or business impact of an " +
+		"already-confirmed finding."
 }
