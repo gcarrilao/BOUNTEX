@@ -131,47 +131,75 @@ type NoveltyInfo struct {
 	NearestSummary string
 }
 
+// NoveltyBaseline is the per-task distribution of intent nearest-neighbour
+// cosine similarities (population mean and sd over every embedded intent in the
+// task). That baseline is strongly task-dependent: measured across real tasks
+// the mean nearest-neighbour similarity ranges ~0.80–0.93 because intents share
+// templated "serves goal #N: test <host> for <class>" language that floors every
+// pairwise similarity high. A fixed absolute duplicate threshold therefore
+// cannot work (it flags ~everything in a templated task and nothing in a
+// spread-out one); a near-duplicate is flagged relative to this baseline
+// (mean + k·sd), not an absolute cut.
+type NoveltyBaseline struct {
+	Mean float64
+	Sd   float64
+}
+
 // IntentNovelty computes the advisory novelty signal for every embedded open
-// intent in the exploration. For each open intent it finds its single nearest
-// OTHER intent by cosine distance and returns novelty = 1 - that similarity.
-// Open intents that are not embedded yet are simply absent from the map
-// (best-effort advice, never a gate). Read-only.
-func (s *ExplorationStore) IntentNovelty(limit int) (map[int64]NoveltyInfo, error) {
+// intent in the exploration, plus the task's own nearest-neighbour similarity
+// baseline (over ALL its embedded intents) so the caller can flag duplicates
+// relative to that baseline rather than against a fixed cut. For each open
+// intent it finds its single nearest OTHER intent by cosine distance and
+// returns novelty = 1 - that similarity. Open intents not embedded yet are
+// simply absent from the map (best-effort advice, never a gate). Read-only.
+func (s *ExplorationStore) IntentNovelty(limit int) (map[int64]NoveltyInfo, NoveltyBaseline, error) {
 	if limit <= 0 {
 		limit = 50
 	}
+	var base NoveltyBaseline
 	rows, err := s.db.Query(`
-WITH tgt AS (
-	SELECT e.node_id, e.embedding
-	FROM node_embeddings e
-	JOIN exploration_nodes n ON n.id = e.node_id
-	WHERE e.exploration_id = $1 AND e.kind = 'intent' AND n.state = 'open'
+WITH nn AS (
+	SELECT t.node_id, n.state, l.near_id, l.sim, l.summary
+	FROM node_embeddings t
+	JOIN exploration_nodes n ON n.id = t.node_id
+	LEFT JOIN LATERAL (
+		SELECT o.node_id AS near_id,
+		       1 - (o.embedding <=> t.embedding) AS sim,
+		       COALESCE(NULLIF(m.payload->>'summary',''), NULLIF(m.payload->>'text',''), '') AS summary
+		FROM node_embeddings o
+		JOIN exploration_nodes m ON m.id = o.node_id
+		WHERE o.exploration_id = $1 AND o.kind = 'intent' AND o.node_id <> t.node_id
+		ORDER BY o.embedding <=> t.embedding
+		LIMIT 1
+	) l ON true
+	WHERE t.exploration_id = $1 AND t.kind = 'intent'
+),
+stats AS (
+	SELECT avg(sim) AS mean, COALESCE(stddev_pop(sim), 0) AS sd
+	FROM nn WHERE sim IS NOT NULL
 )
-SELECT t.node_id, nn.node_id, nn.sim, nn.summary
-FROM tgt t
-LEFT JOIN LATERAL (
-	SELECT o.node_id,
-	       1 - (o.embedding <=> t.embedding) AS sim,
-	       COALESCE(NULLIF(m.payload->>'summary',''), NULLIF(m.payload->>'text',''), '') AS summary
-	FROM node_embeddings o
-	JOIN exploration_nodes m ON m.id = o.node_id
-	WHERE o.exploration_id = $1 AND o.kind = 'intent' AND o.node_id <> t.node_id
-	ORDER BY o.embedding <=> t.embedding
-	LIMIT 1
-) nn ON true
+SELECT nn.node_id, nn.near_id, nn.sim, nn.summary, stats.mean, stats.sd
+FROM nn CROSS JOIN stats
+WHERE nn.state = 'open'
 LIMIT $2`, s.expID, limit)
 	if err != nil {
-		return nil, err
+		return nil, base, err
 	}
 	defer rows.Close()
 	out := make(map[int64]NoveltyInfo)
 	for rows.Next() {
 		var id int64
 		var nearID sql.NullInt64
-		var sim sql.NullFloat64
+		var sim, mean, sd sql.NullFloat64
 		var summary sql.NullString
-		if err := rows.Scan(&id, &nearID, &sim, &summary); err != nil {
-			return nil, err
+		if err := rows.Scan(&id, &nearID, &sim, &summary, &mean, &sd); err != nil {
+			return nil, base, err
+		}
+		if mean.Valid {
+			base.Mean = mean.Float64
+		}
+		if sd.Valid {
+			base.Sd = sd.Float64
 		}
 		ni := NoveltyInfo{Novelty: 1.0}
 		if nearID.Valid && sim.Valid {
@@ -185,5 +213,5 @@ LIMIT $2`, s.expID, limit)
 		}
 		out[id] = ni
 	}
-	return out, rows.Err()
+	return out, base, rows.Err()
 }

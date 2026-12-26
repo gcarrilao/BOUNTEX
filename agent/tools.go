@@ -140,14 +140,30 @@ func compactIntents(ns []*db.Node, parentsOf, yieldsOf map[int64][]int64) []map[
 }
 
 // voiNote explains the advisory novelty signal to the planner (Phase 3 D).
-const voiNote = "novelty ∈ [0,1] on open_intents is an ADVISORY value-of-information signal (1 − cosine similarity to the nearest other intent in this task): low novelty means the direction likely duplicates another intent (see likely_dup_of/dup_sim). Use it to merge or deprioritise redundant directions when you generate or re-prioritise work. It is advice only — priority stays your authoritative lever and novelty never reorders claiming by itself."
+const voiNote = "novelty ∈ [0,1] on open_intents is an ADVISORY value-of-information signal (1 − cosine similarity to the nearest other intent in this task). A likely_dup_of/dup_sim pair is set only when that similarity is a clear outlier above this task's own baseline (mean + 2.5·sd, floored at 0.95), so near-identical directions are flagged without crying wolf on the task's naturally templated intent language. Use it to merge or deprioritise genuinely redundant directions when you generate or re-prioritise work. It is advice only — priority stays your authoritative lever and novelty never reorders claiming by itself."
+
+// dupStddevK and dupFloor set the task-adaptive duplicate cut-off. Intent
+// summaries share templated language, so pairwise similarity has a high, highly
+// task-dependent floor (mean nearest-neighbour similarity ranges ~0.80–0.93
+// across real tasks): a fixed absolute threshold flags ~everything in a
+// templated task and nothing in a spread-out one. A near-duplicate is therefore
+// one whose nearest-neighbour similarity is BOTH a clear outlier above the
+// task's own baseline (mean + k·sd) AND high in absolute terms (>= floor).
+const (
+	dupStddevK = 2.5
+	dupFloor   = 0.95
+)
 
 // annotateNovelty folds the advisory VoI novelty signal onto compact open-intent
-// rows in place. Intents without an embedding yet (absent from nov) are left
-// untouched. A near-duplicate peer is surfaced as likely_dup_of so the planner
-// can merge or drop the redundant direction.
-func annotateNovelty(intents []map[string]any, nov map[int64]db.NoveltyInfo) {
-	const dupSim = 0.90
+// rows in place, flagging near-duplicates relative to the task's own similarity
+// baseline. Intents without an embedding yet (absent from nov) are left
+// untouched. A flagged peer is surfaced as likely_dup_of so the planner can
+// merge or drop the redundant direction.
+func annotateNovelty(intents []map[string]any, nov map[int64]db.NoveltyInfo, base db.NoveltyBaseline) {
+	dupCut := base.Mean + dupStddevK*base.Sd
+	if dupCut < dupFloor {
+		dupCut = dupFloor
+	}
 	for _, m := range intents {
 		id, ok := m["id"].(int64)
 		if !ok {
@@ -158,7 +174,7 @@ func annotateNovelty(intents []map[string]any, nov map[int64]db.NoveltyInfo) {
 			continue
 		}
 		m["novelty"] = round2(ni.Novelty)
-		if ni.NearestID != 0 && ni.NearestSim >= dupSim {
+		if ni.NearestID != 0 && ni.NearestSim >= dupCut {
 			m["likely_dup_of"] = ni.NearestID
 			m["dup_sim"] = round2(ni.NearestSim)
 		}
@@ -643,8 +659,8 @@ func (t *ToolSet) graphOverviewDataFor(ctx context.Context, planning bool) map[s
 	// signal onto the open intents so the planner can spot redundant directions.
 	// Advisory only — it never reorders the frontier or gates claiming.
 	if voiEnabled() {
-		if nov, err := t.ts.IntentNovelty(openIntentsCap); err == nil && len(nov) > 0 {
-			annotateNovelty(oi, nov)
+		if nov, base, err := t.ts.IntentNovelty(openIntentsCap); err == nil && len(nov) > 0 {
+			annotateNovelty(oi, nov, base)
 			out["voi_note"] = voiNote
 		}
 	}

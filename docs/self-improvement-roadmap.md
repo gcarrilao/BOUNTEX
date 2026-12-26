@@ -200,14 +200,26 @@ byte-identical when unset):
 - `ExplorationStore.IntentNovelty` — for every *embedded open* intent, one SQL
   query (a `LATERAL` nearest-neighbour join over `node_embeddings`) finds its
   single closest other intent in the task and returns `novelty = 1 − cosine
-  similarity` (1.0 when it has no embedded peer yet). Read-only.
+  similarity` (1.0 when it has no embedded peer yet); it also returns the task's
+  own nearest-neighbour similarity baseline (population mean + sd over all its
+  embedded intents). Read-only.
 - the planner's `graph_overview` annotates each `open_intents` row with its
-  `novelty`, and — when the nearest peer is a near-duplicate (cosine ≥ 0.90) —
-  a `likely_dup_of` / `dup_sim` pair naming the twin, plus a `voi_note`
-  explaining the signal is advice only.
+  `novelty`, and — when the nearest peer is a **task-adaptive outlier**
+  (`sim ≥ max(0.95, mean + 2.5·sd)`) — a `likely_dup_of` / `dup_sim` pair naming
+  the twin, plus a `voi_note` explaining the signal is advice only.
 - **it never touches `ReadyFrontier` / `claimNext`.** Priority stays the sole
   authoritative claim lever; novelty only informs the planner's prose. Intents
   not embedded yet are simply left unannotated (best-effort, never a gate).
+
+Calibration (measured, not guessed): a first cut used a fixed `cosine ≥ 0.90`
+duplicate threshold. Checking it against a real 252-intent task showed that is
+unusable — intent summaries share templated "serves goal #N: test &lt;host> for
+&lt;class> from &lt;map>" language, so the *mean* nearest-neighbour similarity is
+already ~0.90 and the per-task floor ranges ~0.80–0.93 across tasks. A fixed cut
+flags ~54 % of intents in a templated task and nothing in a spread-out one.
+Flagging relative to each task's own baseline (`mean + 2.5·sd`, floored at 0.95)
+instead isolates the genuine near-duplicates: on that task it flags 7/252 (the
+true duplicate cluster at 0.98–0.99) versus 136/252 at the fixed 0.90.
 
 Still to come under D: the **hit_rate** term (fraction of the nearest *past*
 intents — cross-task, via a neighbourhood search over `yields` edges — that
@@ -244,3 +256,4 @@ Kept short here; each gets its own detail section when it starts.
 | 2026-12-25 | Phase 3 part C shipped (flag-gated `ARTEX_LEADS_ENABLED`, off by default): `kind='lead'` nodes + `record_lead` worker tool + `leads` section in the planner overview + wrap-up nudge. VoI ranker (D) deferred to advisory-only. |
 | 2026-12-25 | Phase 3 part C PoC (live, flag on): 2 workers emitted `lead` nodes within ~5 min, each linked `derived_from` its intent + fact; on the next planner round one was `consumed` (acted on) and one `dismissed` — full lifecycle confirmed. UI: `lead` kind rendered in the exploration graph. |
 | 2026-12-26 | Phase 3 part D (novelty) shipped (flag-gated `ARTEX_VOI_ENABLED`, off by default): `IntentNovelty` (pgvector LATERAL nearest-intent) + advisory `novelty`/`likely_dup_of` annotations on the planner's `open_intents`, with `voi_note`. Claim path (`ReadyFrontier`) untouched. hit_rate/impact/cost terms still to come. |
+| 2026-12-26 | Phase 3 part D calibrated after a quality check on a real 252-intent task: a fixed `cosine ≥ 0.90` dup threshold flagged 54 % (intent summaries share templated language → mean nn-sim ≈ 0.90, per-task floor 0.80–0.93). Replaced with a task-adaptive outlier cut (`max(0.95, mean + 2.5·sd)`): flags 7/252 (the true-dup cluster) vs 136/252 before. |
