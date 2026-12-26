@@ -5,10 +5,27 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
 )
+
+// targetGateDefaultOff reports whether a scoped task whose target_gate is left
+// unspecified should default to NO gate. The target gate adds a per-host:port
+// operator approval on top of the egress scope — but the scope already bounds
+// workers to the approved hosts (allowing a pin does not widen egress; scope_add
+// does), so for a program task with an operator-approved scope that extra
+// confirmation is redundant friction. An operator who wants the gate off by
+// default sets ARTEX_TARGET_GATE_DEFAULT=off once (instance env). Unset keeps the
+// historical default (gate on for scoped tasks).
+func targetGateDefaultOff() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("ARTEX_TARGET_GATE_DEFAULT"))) {
+	case "off", "0", "false", "no":
+		return true
+	}
+	return false
+}
 
 // Task chat-autonomy modes (Task.Mode).
 const (
@@ -302,6 +319,11 @@ VALUES ($1, 'fact', $2, 0, 'origin', 'system')`, expID, string(originPayload)); 
 	if opts.TargetGate != nil {
 		t.TargetGate = *opts.TargetGate
 		targetGateOptOut = !*opts.TargetGate
+	} else if hasScope && targetGateDefaultOff() {
+		// Scoped task, gate unspecified, instance defaults the gate off: record it
+		// as a deliberate opt-out (the egress scope still bounds the workers).
+		t.TargetGate = false
+		targetGateOptOut = true
 	} else {
 		t.TargetGate = hasScope
 	}
