@@ -717,6 +717,9 @@ type steerHooks struct {
 	// budget meters this intent's run (nil = no budget). Once exhausted, every tool
 	// but the write-back ones is refused with the wrap-up instruction.
 	budget *agent.IntentMeter
+	// probeGate enforces impact-gating for this intent (nil = off / pre-authorized
+	// deep): a cheap probe budget that only lifts to full on trust-boundary evidence.
+	probeGate *agent.ProbeGate
 }
 
 // Default number of reruns for idle turns (thinking only, neither body text nor tool
@@ -761,6 +764,11 @@ func (h steerHooks) PreToolUse(ctx context.Context, name string, input []byte) (
 	if h.budget != nil && agent.BudgetWrapupBlocks(name) && h.budget.Exhausted() {
 		return true, agent.WorkerBudgetWrapup, nil
 	}
+	// Impact gate: a low-ceiling surface that showed no trust-boundary evidence
+	// within the probe budget is told to wrap up (write-back/lead tools stay free).
+	if block, msg := h.probeGate.Step(name); block {
+		return true, msg, nil
+	}
 	if h.inner != nil {
 		return h.inner.PreToolUse(ctx, name, input)
 	}
@@ -768,6 +776,8 @@ func (h steerHooks) PreToolUse(ctx context.Context, name string, input []byte) (
 }
 
 func (h steerHooks) PostToolUse(ctx context.Context, name string, input, result []byte, isErr bool) {
+	// Escalate the impact gate to full budget on trust-boundary evidence.
+	h.probeGate.Observe(name, result, isErr)
 	if h.inner != nil {
 		h.inner.PostToolUse(ctx, name, input, result, isErr)
 	}
@@ -1485,12 +1495,13 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	// nudges deliberately sits outside the model_error rerun loop: the idle-turn rerun
 	// cap is a per-intent total, and one rerun round must not reset it back to zero.
 	hooks := steerHooks{
-		inner:  t.Guard.Hooks(),
-		drain:  func() (string, bool) { return e.drainSteer(iid) },
-		nudges: &atomic.Int64{},
-		limit:  e.emptyTurnNudgeLimit(),
-		label:  label,
-		budget: meter,
+		inner:     t.Guard.Hooks(),
+		drain:     func() (string, bool) { return e.drainSteer(iid) },
+		nudges:    &atomic.Int64{},
+		limit:     e.emptyTurnNudgeLimit(),
+		label:     label,
+		budget:    meter,
+		probeGate: agent.NewProbeGate(intent), // impact-gating (off unless ARTEX_IMPACT_GATING_ENABLED)
 	}
 	wTaskID, _ := strconv.ParseInt(t.ID, 10, 64)
 	e.BeginLLMCall(t.ID)
