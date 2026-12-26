@@ -77,6 +77,9 @@ func assetInputLabel(item assetInputItem) string {
 func (t *ToolSet) SetAssetStore(as *db.AssetStore, cs *db.CompanyStore) {
 	t.as = as
 	t.cs = cs
+	if as != nil {
+		t.dbh = as.DB() // raw handle for the per-company authz object-graph + task→company
+	}
 }
 
 // assetInputItem is one element of the insert_assets "assets" array.
@@ -799,6 +802,13 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 	if leadsEnabled() {
 		tools = append(tools, t.recordLead())
 	}
+	// Authorization object-graph (gated by ARTEX_AUTHZ_GRAPH_ENABLED): record the
+	// app's owned objects + the endpoints that address them + the id-exemplars each
+	// identity owns, and the outcome of a cross-identity test. When off, neither tool
+	// is given to workers, so the tool set is unchanged.
+	if authzGraphEnabled() {
+		tools = append(tools, t.recordObject(), t.recordAuthzTest())
+	}
 	return tools
 }
 
@@ -824,6 +834,11 @@ func (t *ToolSet) MainAgentTools() []actool.CoreTool {
 		// list_untested_assets: query untested assets in this task's scope on demand
 		// (by type + paginated), and decide on supplementary testing yourself.
 		t.listUntestedAssets(),
+	}
+	// dispatch_authz_tests (authz object-graph): opt-in via ARTEX_AUTHZ_GRAPH_ENABLED,
+	// so the human/Auto can also fan out cross-identity tests from the graph.
+	if authzGraphEnabled() {
+		tools = append(tools, t.dispatchAuthzTests())
 	}
 	// resolve_lead (Phase 3 C): opt-in via ARTEX_LEADS_ENABLED.
 	if leadsEnabled() {

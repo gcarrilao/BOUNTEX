@@ -198,6 +198,7 @@ type ToolSet struct {
 	trafficProofChecker func(ctx context.Context, trafficID string) (bool, error)
 	as                  *db.AssetStore   // asset store (optional; nil = asset tools not available)
 	cs                  *db.CompanyStore // company store (optional)
+	dbh                 *db.DB           // raw handle for cross-store reach (Authz graph, task→company); nil = authz tools inert
 	ts                  *db.ExplorationStore
 	statefulGuard       *intercept.StatefulTargetGuard
 	// idTraffic is the capture handle the identity_* tools use to send as an
@@ -665,6 +666,16 @@ func (t *ToolSet) graphOverviewDataFor(ctx context.Context, planning bool) map[s
 		}
 	}
 	out["open_intents"] = oi
+	// Authorization object-graph (flag-gated): the per-program object model and the
+	// top untested cross-identity cells, so the planner dispatches concrete A-reaches-
+	// B's-object intents instead of re-deriving the model. Advisory substrate — it
+	// never reorders the frontier or gates claiming.
+	if authzGraphEnabled() {
+		if authz := t.authzOverview(ctx); authz != nil {
+			out["authz_graph"] = authz
+			out["authz_note"] = authzNote
+		}
+	}
 	all, _ := t.ts.ListByKind(db.KindIntent, 300)
 	var running, recentDone []*db.Node
 	for _, n := range all {
@@ -3071,6 +3082,12 @@ func (t *ToolSet) PlannerTools() []actool.CoreTool {
 	// close out leads it has turned into intents or dismissed, keeping the list focused.
 	if leadsEnabled() {
 		tools = append(tools, t.resolveLead())
+	}
+	// dispatch_authz_tests (authz object-graph): opt-in via ARTEX_AUTHZ_GRAPH_ENABLED.
+	// Lets the planner turn the graph's fireable untested cross-identity cells into
+	// concrete BOLA/IDOR intents.
+	if authzGraphEnabled() {
+		tools = append(tools, t.dispatchAuthzTests())
 	}
 	return tools
 }

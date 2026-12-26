@@ -470,6 +470,25 @@ func voiEnabled() bool {
 	return false
 }
 
+// AuthzGraphEnv opts into the persistent authorization object-graph: workers
+// record the app's owned objects, the endpoints that address them by id, the
+// concrete id-exemplars each identity owns (record_object) and the outcome of a
+// cross-identity test (record_authz_test); the planner's graph overview surfaces
+// the per-program object model and the top untested cross-identity cells. The
+// graph is per-company (durable across tasks), so it is the platform memory a
+// later hunt reads instead of re-deriving the object model. Off by default: when
+// unset/false, the two tools are not given to workers and the overview is
+// unchanged.
+const AuthzGraphEnv = "ARTEX_AUTHZ_GRAPH_ENABLED"
+
+func authzGraphEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(AuthzGraphEnv))) {
+	case "1", "true", "on", "yes":
+		return true
+	}
+	return false
+}
+
 // workerSystemParts splits workerSystem at the first per-intent volatile
 // segment (workerArtifactSpec(runDir)) without reordering any text:
 //   - staticPart  = body + untrustedContentTail + workerTrafficBlock
